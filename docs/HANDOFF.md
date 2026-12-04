@@ -7,9 +7,10 @@
 - 手机页新增 **Files** 标签，可传任意文件（含 APK）；文件存到电视的 **公共 `Download/Aerial`**。Android 10+ 走 `MediaStore.Downloads`（`RELATIVE_PATH=Download/Aerial`），不需要存储权限；Android 5–9 直接写公共目录，Android 6–9 要在电视的「文件」页允许存储。单文件最多 2 GB，始终留 1 GiB。
 - 控制中心 →「文件」列出 Aerial 自己写进 `Download/Aerial` 的文件；APK 可选中后交给系统安装器（FileProvider + `application/vnd.android.package-archive`，Android 8+ 先查 `canRequestPackageInstalls`），图片和文本可在应用内预览，其他文件用系统应用打开，可删除。不是通用文件管理器，不列 U 盘或别的 App 放进来的文件。
 - 这是户主 2026-12-04 定的原则例外：手机页可传 APK，电视只在户主选中后调系统安装器，不静默安装、不自动下载、不推荐或内置应用商店；`AGENTS.md` 已改，`docs/FILES.md` 记录了存储和范围。
-- 已做：标准/guard release 编译和 lintVital 通过；`FileStoreTest` 6 条过（名称清洗、MIME、重名）；Android 16（sdk 36）模拟器上用 phone API 传文本和 APK，`/sdcard/Download/Aerial` 可见，Files 页列出、详情和安装 Intent 打开系统安装器，文本预览正常，delete API 删除成功。
-- **没有验证**：小米 / TCL 真机；Android 5–9 的存储权限和直接写目录；Android 10/11 的 MediaStore；图片预览（模拟器最后没截到）；电视上的删除确认；手机浏览器里实际点上传（只用 curl 调了接口）；安装器走完安装。
-- 注意：卸载重装后，旧安装写进 `Download/Aerial` 的文件仍在公共目录，但新安装不再拥有它们（Android 11+），Files 页列不出来；电视自带的文件管理器仍能打开/删除。重装后要重新传。
+- 已做：标准/guard release 和 Lite release 编译、lintVital 通过；`FileStoreTest` 6 条过（名称清洗、MIME、重名）；Android 16（sdk 36）模拟器上用 phone API 传文本和 APK，`/sdcard/Download/Aerial` 可见，Files 页列出、详情和安装 Intent 打开系统安装器，文本预览正常，delete API 删除成功。
+- Review 后修：Lite 共用手机页但没有收件箱，state 没有 `files` 时隐藏 Files 标签，并拦住上传/拖拽；空收件箱、无预览的文件补了可聚焦控件（刷新/允许存储/打开方式），删除确认用单独的 FocusRequester；APK 详情不再给 Open with，避免绕过未知来源检查；打开文件/安装器/设置时不再先关掉 Files 页，返回还在收件箱；Android 5–9 在 `files` 偏好里记自己创建的文件名，只列/只删这些，避免删到户主或 U 盘放进来的文件；体积改用系统 `Formatter`/`NumberFormat`，按语言显示小数；补了 ARCHITECTURE 的 `files/` 地图和 PhoneServer 接口；`files_public`/`files_drop_none` 两个没用的五语字符串删掉。
+- **没有验证**：小米 / TCL 真机；Android 5–9 的存储权限和直接写目录；Android 10/11 的 MediaStore；图片预览（模拟器最后没截到）；电视上的删除确认和新的刷新/允许存储焦点路径；手机浏览器里实际点上传（只用 curl 调了接口）；安装器走完安装。
+- 注意：卸载重装后，旧安装写进 `Download/Aerial` 的文件仍在公共目录，但新安装不再拥有它们（Android 10+；5–9 的 `files` 偏好也随卸载清掉），Files 页列不出来；电视自带的文件管理器仍能打开/删除。重装后要重新传。
 
 ## 现状（2026-11-27）
 

@@ -70,8 +70,11 @@ object FileStore {
     private const val KEEP_FREE_BYTES = 1024L * 1024 * 1024
     private const val MAX_NAME = 120
     private const val TAG = "AerialFiles"
-    private const val AUTHORITY_SUFFIX = ".files"
+    internal const val AUTHORITY_SUFFIX = ".files"
     private const val STAGE_DIR = "install"
+    private const val PREFS = "files"
+    private const val CREATED = "created"
+    private val createdLock = Any()
 
     private val storagePermissions = arrayOf(
         Manifest.permission.READ_EXTERNAL_STORAGE,
@@ -91,6 +94,10 @@ object FileStore {
             ?: return MAX_FILE_BYTES
         return (stat.availableBytes - KEEP_FREE_BYTES).coerceIn(0, MAX_FILE_BYTES)
     }
+
+    /** The TV's actual free space, for the phone page's "room left" line. */
+    fun freeSpace(context: Context): Long =
+        runCatching { StatFs(Environment.getExternalStorageDirectory().absolutePath).availableBytes }.getOrDefault(0L)
 
     fun list(context: Context): List<SharedFile> =
         if (Build.VERSION.SDK_INT >= 29) listFromMediaStore(context) else listFromDirectory(context)
@@ -120,7 +127,10 @@ object FileStore {
         } else {
             val target = file.path?.let { File(it) } ?: return false
             val gone = target.delete()
-            if (gone) MediaScannerConnection.scanFile(context, arrayOf(target.absolutePath), null, null)
+            if (gone) {
+                forgetCreated(context, target.name)
+                MediaScannerConnection.scanFile(context, arrayOf(target.absolutePath), null, null)
+            }
             gone
         }
     }
@@ -247,7 +257,8 @@ object FileStore {
             MediaStore.Downloads.DATE_MODIFIED,
             MediaStore.Downloads.MIME_TYPE,
         )
-        val selection = "(${MediaStore.Downloads.RELATIVE_PATH} LIKE ? OR ${MediaStore.Downloads.RELATIVE_PATH} = ?)"
+        val selection = "(${MediaStore.Downloads.RELATIVE_PATH} LIKE ? OR ${MediaStore.Downloads.RELATIVE_PATH} = ?)" +
+            " AND ${MediaStore.Downloads.IS_PENDING} = 0"
         val args = arrayOf("${Environment.DIRECTORY_DOWNLOADS}/$FOLDER/%", "${Environment.DIRECTORY_DOWNLOADS}/$FOLDER")
         return runCatching {
             context.contentResolver.query(
@@ -286,8 +297,9 @@ object FileStore {
     private fun listFromDirectory(context: Context): List<SharedFile> {
         val authority = context.packageName + AUTHORITY_SUFFIX
         return runCatching {
+            val created = createdNames(context)
             publicDir().listFiles().orEmpty()
-                .filter { it.isFile && !it.name.startsWith(".") && !it.name.contains(".part-") }
+                .filter { it.isFile && it.name in created && !it.name.startsWith(".") && !it.name.contains(".part-") }
                 .sortedByDescending { it.lastModified() }
                 .mapNotNull { file ->
                     val uri = runCatching { FileProvider.getUriForFile(context, authority, file) }.getOrNull()
@@ -346,6 +358,7 @@ object FileStore {
             part.delete()
             return SaveResult.Failed
         }
+        rememberCreated(context, target.name)
         MediaScannerConnection.scanFile(context, arrayOf(target.absolutePath), arrayOf(mime), null)
         val uri = runCatching {
             FileProvider.getUriForFile(context, context.packageName + AUTHORITY_SUFFIX, target)
@@ -399,4 +412,32 @@ object FileStore {
 
     private fun publicDir(): File =
         File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), FOLDER)
+
+    /*
+     * Android 5-9 have no MediaStore ownership for files the app wrote: a directory listing also
+     * sees anything the owner or a USB stick put in Download/Aerial. Keep the names Aerial created
+     * and list only those, so the inbox never offers a file it did not receive. The set lives in
+     * the app's preferences; clearing app data leaves the files in Download/Aerial for the TV's
+     * own file manager, but the inbox no longer lists them.
+     */
+    private fun createdNames(context: Context): Set<String> = synchronized(createdLock) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getStringSet(CREATED, emptySet()).orEmpty().toSet()
+    }
+
+    private fun rememberCreated(context: Context, name: String) {
+        synchronized(createdLock) {
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val names = prefs.getStringSet(CREATED, emptySet()).orEmpty().toMutableSet()
+            if (names.add(name)) prefs.edit().putStringSet(CREATED, names).apply()
+        }
+    }
+
+    private fun forgetCreated(context: Context, name: String) {
+        synchronized(createdLock) {
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val names = prefs.getStringSet(CREATED, emptySet()).orEmpty().toMutableSet()
+            if (names.remove(name)) prefs.edit().putStringSet(CREATED, names).apply()
+        }
+    }
 }

@@ -418,7 +418,7 @@
 <nav role="tablist">
   <button role="tab" data-go="home"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="7" height="6" rx="1.8"/><rect x="13.5" y="4.5" width="7" height="6" rx="1.8"/><rect x="3.5" y="13.5" width="7" height="6" rx="1.8"/><rect x="13.5" y="13.5" width="7" height="6" rx="1.8"/></svg><span data-i18n="tab_home"></span></button>
   <button role="tab" data-go="looks"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="15" rx="3"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M3.5 17l5-5 4 4 2.5-2.5 5.5 5"/></svg><span data-i18n="tab_looks"></span></button>
-  <button role="tab" data-go="files"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 6.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></svg><span data-i18n="tab_files"></span></button>
+  <button role="tab" data-go="files" hidden><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 6.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></svg><span data-i18n="tab_files"></span></button>
   <button role="tab" data-go="more"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><circle cx="8" cy="12" r=".6" fill="currentColor"/><circle cx="12" cy="12" r=".6" fill="currentColor"/><circle cx="16" cy="12" r=".6" fill="currentColor"/></svg><span data-i18n="tab_more"></span></button>
 </nav>
 
@@ -440,7 +440,7 @@ let state = null, stateJson = '';
 
 // The language: ?lang=ru in the address, else the one picked under More (kept on the phone), else the
 // first of the phone's preferred languages that has a table, else English. Keys are in KEYS, one array of texts per language.
-const KEYS = ["screensaver", "screensaver_short", "ss_aerial", "ss_photos", "ss_clock", "focus", "focus_high", "focus_standard", "weather", "city_ph", "set", "upload_label", "feedback_h", "feedback_hint", "diag_show", "diag_copy", "diag_github", "hint_aerial", "hint_photos", "hint_clock", "g_live", "g_live_sub", "g_daily", "g_daily_sub", "g_photo", "g_builtin", "g_auto", "toast_wallpaper", "aria_delete", "confirm_delete", "wx_clear", "wx_partlycloudy", "wx_cloudy", "wx_fog", "wx_rain", "wx_snow", "wx_thunder", "wx_chosen", "wx_auto_btn", "toast_auto", "wx_guessed", "wx_none", "tag_source", "aria_rename", "toast_renamed", "toast_name_reset", "toast_rename_fail", "aria_reset_icon", "toast_icon_reset", "focus_hint_standard", "focus_hint_high", "daily_title", "daily_caption", "rotate_title", "rotate_caption", "empty_photos", "add_second", "toast_tv_updated", "sending_n", "toast_added", "toast_no_photos", "toast_send_fail", "toast_city_set", "toast_city_nf", "toast_set_fail", "toast_sending_icon", "toast_icon_set", "toast_icon_bad", "diag_collecting", "toast_diag_fail", "toast_copied", "toast_copy_manual", "language", "hint_follows", "ss_videos", "hint_videos", "videos_h", "videos_upload", "videos_hint", "videos_empty", "confirm_video_delete", "toast_videos_added", "toast_video_bad", "sending_video", "hint_system", "tab_home", "tab_more", "current_wp", "cancel", "save", "name_ph", "rename_hint", "change_icon", "this_tv", "folder_count", "folder_ph", "inputs_h", "inputs_hint", "rename_hint_app", "was_named", "arrange_hint", "arrange_unready", "hidden_h", "hidden_none", "hidden_locked", "show_app", "hide_app", "to_folder", "new_folder", "out_of_folder", "ungroup", "ungroup_confirm", "folder_hint", "toast_hidden", "toast_shown", "toast_in_folder", "toast_out_folder", "toast_ungrouped", "tab_looks", "looks_title", "show_on_home", "source_device", "source_plain", "source_device_hint", "tv_model", "sw_always", "sw_always_sub", "sw_weather", "sw_saver_time", "sw_saver_time_sub", "sw_saver_place", "sw_saver_place_sub", "g_source_sub", "icon_h", "icon_library", "icon_own", "icon_custom", "toast_icon_picked", "drop_hint", "drop_sub", "drop_none", "toast_diag_paste", "kids_h", "elders_h", "kids_used", "kids_left", "kids_nolimit", "kids_allowed", "kids_lock_day", "kids_lock_late", "kids_lock_break", "kids_pin_ph", "kids_unlock", "kids_wrong", "kids_need_pin", "kids_locked_foot", "kids_add", "kids_day", "kids_leave_k", "kids_leave_e", "kids_paused", "kids_resume", "kids_min", "kids_hm", "kids_erase", "kids_hr", "kids_both", "kids_off_line", "kids_settings", "kids_no_pin", "kids_pin_foot", "ks_meta", "ks_on", "ks_on_sub", "ks_block", "ks_block_sub", "ks_block_noguard", "ks_time_h", "ks_weekday", "ks_weekend", "ks_minutes", "ks_nolimit", "ks_window", "ks_from", "ks_to", "ks_break", "ks_break_every", "ks_break_len", "ks_time_foot", "ks_apps", "ks_apps_sub", "ks_input", "ks_save", "ks_saved", "ks_invalid", "ks_for", "wx_temp", "ss_sleep", "hint_sleep", "power_off", "power_off_confirm", "power_off_done", "power_off_fail", "icon_more", "icon_more_hint", "icon_more_fail", "icon_search_ph", "icon_search_none", "tab_files", "files_h", "files_upload", "files_hint", "files_empty", "files_sending", "files_added", "files_bad", "files_needs_storage", "files_public", "confirm_file_delete", "files_deleted", "files_too_large", "files_no_room", "files_apk_hint", "files_drop_none"];
+const KEYS = ["screensaver", "screensaver_short", "ss_aerial", "ss_photos", "ss_clock", "focus", "focus_high", "focus_standard", "weather", "city_ph", "set", "upload_label", "feedback_h", "feedback_hint", "diag_show", "diag_copy", "diag_github", "hint_aerial", "hint_photos", "hint_clock", "g_live", "g_live_sub", "g_daily", "g_daily_sub", "g_photo", "g_builtin", "g_auto", "toast_wallpaper", "aria_delete", "confirm_delete", "wx_clear", "wx_partlycloudy", "wx_cloudy", "wx_fog", "wx_rain", "wx_snow", "wx_thunder", "wx_chosen", "wx_auto_btn", "toast_auto", "wx_guessed", "wx_none", "tag_source", "aria_rename", "toast_renamed", "toast_name_reset", "toast_rename_fail", "aria_reset_icon", "toast_icon_reset", "focus_hint_standard", "focus_hint_high", "daily_title", "daily_caption", "rotate_title", "rotate_caption", "empty_photos", "add_second", "toast_tv_updated", "sending_n", "toast_added", "toast_no_photos", "toast_send_fail", "toast_city_set", "toast_city_nf", "toast_set_fail", "toast_sending_icon", "toast_icon_set", "toast_icon_bad", "diag_collecting", "toast_diag_fail", "toast_copied", "toast_copy_manual", "language", "hint_follows", "ss_videos", "hint_videos", "videos_h", "videos_upload", "videos_hint", "videos_empty", "confirm_video_delete", "toast_videos_added", "toast_video_bad", "sending_video", "hint_system", "tab_home", "tab_more", "current_wp", "cancel", "save", "name_ph", "rename_hint", "change_icon", "this_tv", "folder_count", "folder_ph", "inputs_h", "inputs_hint", "rename_hint_app", "was_named", "arrange_hint", "arrange_unready", "hidden_h", "hidden_none", "hidden_locked", "show_app", "hide_app", "to_folder", "new_folder", "out_of_folder", "ungroup", "ungroup_confirm", "folder_hint", "toast_hidden", "toast_shown", "toast_in_folder", "toast_out_folder", "toast_ungrouped", "tab_looks", "looks_title", "show_on_home", "source_device", "source_plain", "source_device_hint", "tv_model", "sw_always", "sw_always_sub", "sw_weather", "sw_saver_time", "sw_saver_time_sub", "sw_saver_place", "sw_saver_place_sub", "g_source_sub", "icon_h", "icon_library", "icon_own", "icon_custom", "toast_icon_picked", "drop_hint", "drop_sub", "drop_none", "toast_diag_paste", "kids_h", "elders_h", "kids_used", "kids_left", "kids_nolimit", "kids_allowed", "kids_lock_day", "kids_lock_late", "kids_lock_break", "kids_pin_ph", "kids_unlock", "kids_wrong", "kids_need_pin", "kids_locked_foot", "kids_add", "kids_day", "kids_leave_k", "kids_leave_e", "kids_paused", "kids_resume", "kids_min", "kids_hm", "kids_erase", "kids_hr", "kids_both", "kids_off_line", "kids_settings", "kids_no_pin", "kids_pin_foot", "ks_meta", "ks_on", "ks_on_sub", "ks_block", "ks_block_sub", "ks_block_noguard", "ks_time_h", "ks_weekday", "ks_weekend", "ks_minutes", "ks_nolimit", "ks_window", "ks_from", "ks_to", "ks_break", "ks_break_every", "ks_break_len", "ks_time_foot", "ks_apps", "ks_apps_sub", "ks_input", "ks_save", "ks_saved", "ks_invalid", "ks_for", "wx_temp", "ss_sleep", "hint_sleep", "power_off", "power_off_confirm", "power_off_done", "power_off_fail", "icon_more", "icon_more_hint", "icon_more_fail", "icon_search_ph", "icon_search_none", "tab_files", "files_h", "files_upload", "files_hint", "files_empty", "files_sending", "files_added", "files_bad", "files_needs_storage", "confirm_file_delete", "files_deleted", "files_too_large", "files_no_room", "files_apk_hint"];
 const TEXTS = {
  "zh": [
   "屏幕保护程序",
@@ -521,7 +521,7 @@ const TEXTS = {
   "离线轮播已添加的视频；没有可播放的视频时显示照片。",
   "我的视频",
   "添加视频",
-  "可以当屏保，也可以在「动态」壁纸里选。MP4 / MOV，建议 1080p H.264。每段最多 2 GB，所有视频最多占电视剩余空间的一半，每个文件现在最多 {room} GB。",
+  "可以当屏保，也可以在「动态」壁纸里选。MP4 / MOV，建议 1080p H.264。每段最多 2 GB，所有视频最多占电视剩余空间的一半，现在还能放 {room} GB。",
   "还没有视频，屏保暂时显示照片。",
   "删除“{name}”？",
   "视频：添加 {n} 段，失败 {failed} 段",
@@ -654,19 +654,17 @@ const TEXTS = {
   "文件",
   "手机传文件",
   "添加文件",
-  "任意文件，每个最多 2 GB，保存到电视的 Download/Aerial。APK 可以在电视的「文件」里安装。每个文件现在最多 {room} GB。",
+  "任意文件，每个最多 2 GB，保存到电视的 Download/Aerial。APK 可以在电视的「文件」里安装。电视现在还剩 {free} GB 空间。",
   "还没有文件，可以从这里添加。",
   "正在发送 {n} / {total}…",
   "文件：添加 {n} 个，失败 {failed} 个",
   "无法保存，请检查文件大小和电视剩余空间",
   "电视还没有允许存储。请在电视上打开「文件」，允许存储后再试。",
-  "已保存到电视的 Download/Aerial。",
   "删除“{name}”？",
   "文件已删除",
   "文件太大：电视每个文件最多接收 2 GB。",
   "电视剩余空间不够。",
   "APK 在电视的「文件」里安装；Aerial 不会自己安装任何东西。",
-  "只能发送文件（APK、文档、压缩包等）",
  ],
  "en": [
   "Screensaver",
@@ -747,7 +745,7 @@ const TEXTS = {
   "Loops your videos offline; shows photos when none can play.",
   "My videos",
   "Add videos",
-  "For the screensaver, or as a moving wallpaper. MP4 / MOV, 1080p H.264 recommended. Up to 2 GB each; all films together take at most half the TV's free space. Up to {room} GB per file now.",
+  "For the screensaver, or as a moving wallpaper. MP4 / MOV, 1080p H.264 recommended. Up to 2 GB each; all films together take at most half the TV's free space. Room for {room} GB now.",
   "No videos yet; the screensaver shows photos until you add some.",
   "Delete “{name}”?",
   "Videos: {n} added, {failed} failed",
@@ -880,19 +878,17 @@ const TEXTS = {
   "Files",
   "Send files",
   "Add files",
-  "Any file, up to 2 GB each, saved to the TV's Download/Aerial. APKs are installed from Aerial's Files screen on the TV. Up to {room} GB per file now.",
+  "Any file, up to 2 GB each, saved to the TV's Download/Aerial. APKs are installed from Aerial's Files screen on the TV. {free} GB free on the TV now.",
   "No files yet; add some from here.",
   "Sending {n} / {total}…",
   "Files: {n} added, {failed} failed",
   "Could not save. Check the file size and the TV's free space.",
   "The TV has not allowed storage yet. Open Aerial's Files screen on the TV and allow it, then try again.",
-  "Saved in Download/Aerial on the TV.",
   "Delete “{name}”?",
   "File deleted",
   "Too large: the TV takes at most 2 GB per file.",
   "Not enough room on the TV.",
   "APKs are installed from Aerial's Files screen; Aerial never installs anything by itself.",
-  "Only files can be sent here (APK, documents, archives, and so on)",
  ],
  "ru": [
   "Заставка",
@@ -1106,19 +1102,17 @@ const TEXTS = {
   "Файлы",
   "Отправить файлы",
   "Добавить файлы",
-  "Любые файлы, до 2 ГБ каждый, сохраняются в Download/Aerial на телевизоре. APK устанавливаются на экране «Файлы» в Aerial. До {room} ГБ на файл.",
+  "Любые файлы, до 2 ГБ каждый, сохраняются в Download/Aerial на телевизоре. APK устанавливаются на экране «Файлы» в Aerial. Сейчас на телевизоре свободно {free} ГБ.",
   "Файлов пока нет; добавьте их здесь.",
   "Отправка {n} / {total}…",
   "Файлы: добавлено {n}, не удалось {failed}",
   "Не удалось сохранить. Проверьте размер файла и свободное место на телевизоре.",
   "Телевизор ещё не разрешил хранилище. Откройте экран «Файлы» в Aerial и разрешите доступ, затем повторите.",
-  "Сохранено в Download/Aerial на телевизоре.",
   "Удалить «{name}»?",
   "Файл удалён",
   "Слишком большой: телевизор принимает не более 2 ГБ на файл.",
   "На телевизоре недостаточно места.",
   "APK устанавливаются на экране «Файлы»; Aerial ничего не устанавливает сам.",
-  "Сюда можно отправлять только файлы (APK, документы, архивы и т. п.)",
  ],
  "uk": [
   "Заставка",
@@ -1332,19 +1326,17 @@ const TEXTS = {
   "Файли",
   "Надіслати файли",
   "Додати файли",
-  "Будь-які файли, до 2 ГБ кожен, зберігаються в Download/Aerial на телевізорі. APK встановлюються на екрані «Файли» в Aerial. До {room} ГБ на файл.",
+  "Будь-які файли, до 2 ГБ кожен, зберігаються в Download/Aerial на телевізорі. APK встановлюються на екрані «Файли» в Aerial. Зараз на телевізорі вільно {free} ГБ.",
   "Файлів ще немає; додайте їх тут.",
   "Надсилання {n} / {total}…",
   "Файли: додано {n}, не вдалося {failed}",
   "Не вдалося зберегти. Перевірте розмір файлу й вільне місце на телевізорі.",
   "Телевізор ще не дозволив сховище. Відкрийте екран «Файли» в Aerial і дозвольте доступ, потім повторіть.",
-  "Збережено в Download/Aerial на телевізорі.",
   "Видалити «{name}»?",
   "Файл видалено",
   "Завеликий: телевізор приймає не більше 2 ГБ на файл.",
   "На телевізорі недостатньо місця.",
   "APK встановлюються на екрані «Файли»; Aerial нічого не встановлює сам.",
-  "Сюди можна надсилати лише файли (APK, документи, архіви тощо)",
  ],
  "kk": [
   "Экран қорғаушы",
@@ -1558,19 +1550,17 @@ const TEXTS = {
   "Файлдар",
   "Файл жіберу",
   "Файл қосу",
-  "Кез келген файл, әрқайсысы 2 ГБ-қа дейін, теледидардың Download/Aerial қалтасына сақталады. APK Aerial-дың «Файлдар» экранында орнатылады. Әр файлға қазір {room} ГБ-қа дейін.",
+  "Кез келген файл, әрқайсысы 2 ГБ-қа дейін, теледидардың Download/Aerial қалтасына сақталады. APK Aerial-дың «Файлдар» экранында орнатылады. Қазір теледидарда {free} ГБ бос.",
   "Әзірге файл жоқ; осы жерден қосыңыз.",
   "Жіберілуде {n} / {total}…",
   "Файлдар: {n} қосылды, {failed} сәтсіз",
   "Сақтау мүмкін болмады. Файл өлшемін және теледидардың бос орнын тексеріңіз.",
   "Теледидар әлі сақтауға рұқсат бермеді. Aerial-дың «Файлдар» экранын ашып, рұқсат беріп, қайталаңыз.",
-  "Теледидардың Download/Aerial қалтасына сақталды.",
   "«{name}» жойылсын ба?",
   "Файл жойылды",
   "Тым үлкен: теледидар бір файлға 2 ГБ-тан көп алмайды.",
   "Теледидарда орын жеткіліксіз.",
   "APK «Файлдар» экранында орнатылады; Aerial өзі ештеңе орнатпайды.",
-  "Мұнда тек файлдарды жіберуге болады (APK, құжаттар, мұрағаттар және т. б.)",
  ]
 };
 const LANGS = Object.keys(TEXTS);
@@ -1668,6 +1658,8 @@ function setTitle() {
 function show(next, keepScroll) {
   next = OLD_TABS[next] || next;
   if (!TABS.includes(next)) next = 'home';
+  // Lite shares this page but has no file inbox; its state has no `files`.
+  if (next === 'files' && state && state.files === undefined) next = 'home';
   if (tab === next) {
     if (tab === 'home' && arrView !== null) { arrView = null; renderArrange('back'); return; }
     if (!keepScroll) window.scrollTo({ top: 0, behavior: scrollBehavior() });
@@ -1898,12 +1890,21 @@ async function sendVideos(files) {
 /* Files tab: any file, saved to the TV's public Download/Aerial. */
 let sendingFiles = null;
 function fmtBytes(n) {
-  if (n >= 1e9) return (n / 1e9).toFixed(2) + ' GB';
-  if (n >= 1e6) return (n / 1e6).toFixed(1) + ' MB';
-  if (n >= 1e3) return Math.round(n / 1e3) + ' KB';
-  return n + ' B';
+  const num = (v, digits) => new Intl.NumberFormat(LANG, { maximumFractionDigits: digits }).format(v);
+  if (n >= 1e9) return num(n / 1e9, 2) + ' GB';
+  if (n >= 1e6) return num(n / 1e6, 1) + ' MB';
+  if (n >= 1e3) return num(n / 1e3, 0) + ' KB';
+  return num(n, 0) + ' B';
 }
+const filesEnabled = () => !!state && state.files !== undefined;
 function renderFiles() {
+  const nav = document.querySelector('nav button[data-go="files"]');
+  const on = filesEnabled();
+  if (nav) nav.hidden = !on;
+  if (!on) {
+    if (tab === 'files') show('home', true);
+    return;
+  }
   const list = $('#fileList'); list.replaceChildren();
   const files = state.files || [];
   if (!files.length) {
@@ -1924,7 +1925,7 @@ function renderFiles() {
       try {
         const next = await api('api/files/delete', { id: file.id });
         take(next);
-        toast(t(next.removed ? 'files_deleted' : 'files_bad'));
+        if (!next.kidsLocked) toast(t(next.removed ? 'files_deleted' : 'files_bad'));
       } catch (err) { del.disabled = false; toast(t('files_bad')); }
     };
     row.appendChild(del); list.appendChild(row);
@@ -1933,15 +1934,18 @@ function renderFiles() {
     ? t('files_sending', { n: sendingFiles.n, total: sendingFiles.total })
     : t('files_upload');
   $('#fileUploadLabel').textContent = label;
-  $('[data-i18n="files_hint"]').textContent = t('files_hint', { room: ((state.fileRoom || 0) / 1e9).toFixed(1) });
+  $('[data-i18n="files_hint"]').textContent = t('files_hint', { free: new Intl.NumberFormat(LANG, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format((state.fileFree || 0) / 1e9) });
   $('#fileStorageNote').hidden = !state.fileNeedsStorage;
 }
 $('#fileFile').onchange = e => sendFiles([...e.target.files]);
 async function sendFiles(files) {
   const input = $('#fileFile'); if (!files.length || input.disabled) return;
+  if (!filesEnabled()) { toast(t('drop_none'), true); return; }
   if (state.fileNeedsStorage) { toast(t('files_needs_storage'), true); return; }
+  if ((state.fileRoom || 0) <= 0) { toast(t('files_no_room'), true); return; }
   input.disabled = true;
   let added = 0;
+  let locked = false;
   for (const [i, file] of files.entries()) {
     sendingFiles = { n: i + 1, total: files.length }; renderFiles();
     // The TV says how much room one file may take; a file that cannot fit is not sent at all.
@@ -1953,6 +1957,7 @@ async function sendFiles(files) {
       if (!r.ok) throw new Error(r.status);
       const next = await r.json();
       kidsRefused(next); take(next);
+      if (next.kidsLocked) { locked = true; break; }
       if (next.saved) added++;
       else if (next.needsStorage) toast(t('files_needs_storage'), true);
       else if (next.tooLarge) toast(t('files_too_large'), true);
@@ -1961,7 +1966,7 @@ async function sendFiles(files) {
     } catch (err) { /* Keep going: one bad file should not discard the rest of the batch. */ }
   }
   sendingFiles = null; input.disabled = false; input.value = ''; stateJson = ''; render();
-  toast(t('files_added', { n: added, failed: files.length - added }));
+  if (!locked) toast(t('files_added', { n: added, failed: files.length - added }));
 }
 
 /* Files dropped anywhere on the page, as from a computer's folder: photos to the wallpapers, videos to the screensaver. */
@@ -1982,7 +1987,10 @@ window.addEventListener('drop', e => {
   if (photos.length || videos.length) show('looks', true);
   if (photos.length) sendPhotos(photos);
   if (videos.length) sendVideos(videos);
-  if (others.length) { show('files', true); sendFiles(others); }
+  if (others.length) {
+    if (filesEnabled()) { show('files', true); sendFiles(others); }
+    else toast(t('drop_none'));
+  }
 });
 
 /* More tab: focus style and weather. */

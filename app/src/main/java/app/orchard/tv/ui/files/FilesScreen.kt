@@ -3,6 +3,7 @@ package app.orchard.tv.ui.files
 import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
+import android.text.format.Formatter
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -64,11 +65,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Date
-import java.util.Locale
+import java.text.NumberFormat
 import kotlin.math.max
 
 private sealed interface Preview {
-    data class Picture(val bitmap: ImageBitmap) : Preview
+    data class Picture(val bitmap: ImageBitmap, val name: String) : Preview
     data class Text(val body: String) : Preview
 }
 
@@ -89,8 +90,10 @@ fun FilesScreen(visible: Boolean, onOpen: (Intent) -> Unit, onClose: () -> Unit)
     var preview by remember { mutableStateOf<Preview?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     var refreshKey by remember { mutableStateOf(0) }
+    var askedStorage by remember { mutableStateOf(false) }
     val first = remember { FocusRequester() }
     val firstAction = remember { FocusRequester() }
+    val confirmAction = remember { FocusRequester() }
     val listScroll = rememberScrollState()
     val textScroll = rememberScrollState()
 
@@ -111,11 +114,21 @@ fun FilesScreen(visible: Boolean, onOpen: (Intent) -> Unit, onClose: () -> Unit)
         // A file deleted on the phone page while this screen was closed takes the detail page with it.
         selected = selected?.let { old -> files.firstOrNull { it.uri == old.uri } }
     }
-    LaunchedEffect(visible, selected, confirmDelete, preview) {
+    // Android 6-9: ask once when the inbox opens, as the phone page needs the permission.
+    LaunchedEffect(visible, needsStorage) {
+        if (!visible || !needsStorage || askedStorage) return@LaunchedEffect
+        askedStorage = true
+        storage.launch(FileStore.storagePermissions())
+    }
+    LaunchedEffect(visible, selected, confirmDelete, preview, loading, needsStorage, files) {
         if (!visible) return@LaunchedEffect
         withFrameNanos { }
         runCatching {
-            if (selected == null) first.requestFocus() else firstAction.requestFocus()
+            when {
+                confirmDelete -> confirmAction.requestFocus()
+                selected == null -> first.requestFocus()
+                else -> firstAction.requestFocus()
+            }
         }
     }
     LaunchedEffect(message) {
@@ -159,7 +172,7 @@ fun FilesScreen(visible: Boolean, onOpen: (Intent) -> Unit, onClose: () -> Unit)
         when {
             file.mime.startsWith("image/") -> scope.launch {
                 val bitmap = runCatching { withContext(Dispatchers.IO) { decodePicture(context, file) } }.getOrNull()
-                if (bitmap != null) preview = Preview.Picture(bitmap)
+                if (bitmap != null) preview = Preview.Picture(bitmap, file.name)
                 else message = context.getString(R.string.files_preview_failed)
             }
             isText(file) -> scope.launch {
@@ -219,7 +232,13 @@ fun FilesScreen(visible: Boolean, onOpen: (Intent) -> Unit, onClose: () -> Unit)
                             )
                         }
                         BasicText(
-                            stringResource(R.string.files_room, (room / 1_000_000_000.0).coerceAtLeast(0.0).let { String.format(Locale.US, "%.1f", it) }),
+                            stringResource(
+                                R.string.files_room,
+                                NumberFormat.getNumberInstance().apply {
+                                    minimumFractionDigits = 1
+                                    maximumFractionDigits = 1
+                                }.format((room / 1_000_000_000.0).coerceAtLeast(0.0)),
+                            ),
                             style = Type.Caption.copy(color = Palette.SecondaryLabel),
                         )
                     }
@@ -232,6 +251,7 @@ fun FilesScreen(visible: Boolean, onOpen: (Intent) -> Unit, onClose: () -> Unit)
                                 Glyph.Shield,
                                 stringResource(R.string.files_allow_storage),
                                 onClick = { storage.launch(FileStore.storagePermissions()) },
+                                focusRequester = first,
                             )
                             BasicText(
                                 stringResource(R.string.files_allow_storage_hint),
@@ -249,6 +269,12 @@ fun FilesScreen(visible: Boolean, onOpen: (Intent) -> Unit, onClose: () -> Unit)
                                 stringResource(R.string.files_empty),
                                 style = Type.Body.copy(color = Palette.SecondaryLabel),
                             )
+                            MenuRow(
+                                Glyph.Download,
+                                stringResource(R.string.files_refresh),
+                                onClick = { refreshKey++ },
+                                focusRequester = if (needsStorage) null else first,
+                            )
                         } else {
                             Column(Modifier.weight(1f).verticalScroll(listScroll).latestBringIntoView(listScroll)) {
                                 files.forEachIndexed { index, entry ->
@@ -257,9 +283,10 @@ fun FilesScreen(visible: Boolean, onOpen: (Intent) -> Unit, onClose: () -> Unit)
                                         entry.name,
                                         onClick = { selected = entry; confirmDelete = false },
                                         focusRequester = if (index == 0) first else null,
-                                        trailing = sizeText(entry.size),
+                                        trailing = sizeText(context, entry.size),
                                     )
                                 }
+                                MenuRow(Glyph.Download, stringResource(R.string.files_refresh), onClick = { refreshKey++ })
                             }
                         }
                     } else {
@@ -268,7 +295,7 @@ fun FilesScreen(visible: Boolean, onOpen: (Intent) -> Unit, onClose: () -> Unit)
                             Spacer(Modifier.height(8.dp))
                             BasicText(file.name, style = Type.Title, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             BasicText(
-                                "${sizeText(file.size)} · ${file.mime}",
+                                "${sizeText(context, file.size)} · ${file.mime}",
                                 style = Type.Caption.copy(color = Palette.SecondaryLabel),
                                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                             )
@@ -277,10 +304,11 @@ fun FilesScreen(visible: Boolean, onOpen: (Intent) -> Unit, onClose: () -> Unit)
                                 style = Type.Caption.copy(color = Palette.SecondaryLabel),
                             )
                             Spacer(Modifier.height(12.dp))
+                            val previewable = file.mime.startsWith("image/") || isText(file)
                             if (file.isApk) {
                                 MenuRow(Glyph.Bag, stringResource(R.string.files_install), onClick = { install(file) }, focusRequester = firstAction)
                             }
-                            if (file.mime.startsWith("image/") || isText(file)) {
+                            if (previewable) {
                                 MenuRow(
                                     if (file.mime.startsWith("image/")) Glyph.Photo else Glyph.Info,
                                     stringResource(R.string.files_view),
@@ -288,7 +316,15 @@ fun FilesScreen(visible: Boolean, onOpen: (Intent) -> Unit, onClose: () -> Unit)
                                     focusRequester = if (!file.isApk) firstAction else null,
                                 )
                             }
-                            MenuRow(Glyph.Move, stringResource(R.string.files_open_with), onClick = { open(file) })
+                            if (!file.isApk) {
+                                MenuRow(
+                                    Glyph.Move,
+                                    stringResource(R.string.files_open_with),
+                                    onClick = { open(file) },
+                                    // A file with neither Install nor View (a zip, a PDF) still needs a first control.
+                                    focusRequester = if (!previewable) firstAction else null,
+                                )
+                            }
                             MenuRow(Glyph.Trash, stringResource(R.string.files_delete), destructive = true, onClick = { confirmDelete = true })
                             if (confirmDelete) {
                                 BasicText(
@@ -300,7 +336,7 @@ fun FilesScreen(visible: Boolean, onOpen: (Intent) -> Unit, onClose: () -> Unit)
                                     Glyph.Trash,
                                     stringResource(R.string.files_delete),
                                     destructive = true,
-                                    focusRequester = firstAction,
+                                    focusRequester = confirmAction,
                                     onClick = { delete(file) },
                                 )
                                 MenuRow(Glyph.ChevronLeft, stringResource(R.string.files_cancel), onClick = { confirmDelete = false })
@@ -322,7 +358,7 @@ private fun PreviewBody(preview: Preview, textScroll: androidx.compose.foundatio
     when (preview) {
         is Preview.Picture -> Image(
             preview.bitmap,
-            contentDescription = null,
+            contentDescription = preview.name,
             modifier = Modifier.fillMaxSize().padding(24.dp),
             contentScale = ContentScale.Fit,
         )
@@ -356,12 +392,8 @@ private fun isText(file: SharedFile): Boolean {
     return extension in setOf("txt", "log", "json", "xml", "md", "csv", "srt", "ini", "conf", "yaml", "yml")
 }
 
-private fun sizeText(size: Long): String = when {
-    size >= 1_000_000_000 -> String.format(Locale.US, "%.1f GB", size / 1_000_000_000.0)
-    size >= 1_000_000 -> String.format(Locale.US, "%.1f MB", size / 1_000_000.0)
-    size >= 1_000 -> String.format(Locale.US, "%.0f KB", size / 1_000.0)
-    else -> "$size B"
-}
+/** The TV's own short size (14.7 MB), with the decimal separator its language uses. */
+private fun sizeText(context: Context, size: Long): String = Formatter.formatShortFileSize(context, size)
 
 private fun decodePicture(context: Context, file: SharedFile): ImageBitmap? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }

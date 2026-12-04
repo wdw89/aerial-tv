@@ -351,4 +351,5 @@
     <string name="files_no_app">На цьому телевізорі немає застосунку, який відкриває цей файл.</string>
     <string name="files_preview_failed">Не вдалося прочитати файл.</string>
     <string name="files_need_permission">Дозвольте Aerial встановлювати невідомі застосунки, потім знову натисніть «Встановити».</string>
+    <string name="files_refresh">Оновити</string>
 </resources>

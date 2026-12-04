@@ -26,16 +26,21 @@ The general file inbox is deliberately in the **public Downloads** folder:
 - The phone upload is streamed as the request body (not multipart), so a 2 GB file is written once.
   At most 2 GB per file, and 1 GiB of free space is always left on the TV.
 
-On Android 11 and above the Files screen lists the files **Aerial itself wrote** through
+On Android 10 and above the Files screen lists the files **Aerial itself wrote** through
 MediaStore. A file copied into `Download/Aerial` by the TV's own file manager or over USB is not
 visible to Aerial without the Storage Access Framework, and a file written before Aerial was
 uninstalled is no longer owned by the new installation; both remain in `Download/Aerial` and can be
-opened or deleted with the TV's own file manager. This screen is an inbox for what the phone sent,
-not a general file manager for the whole TV.
+opened or deleted with the TV's own file manager. On Android 5–9 the same boundary is kept by a
+small list of the names Aerial created in its preferences; clearing the app's data or reinstalling
+forgets that list, leaving the files in `Download/Aerial` for the TV's file manager. This screen is
+an inbox for what the phone sent, not a general file manager for the whole TV.
 
 The public folder is exposed to the installer through a FileProvider only when the owner explicitly
 chooses an APK and confirms. Nothing is installed silently, and no app is downloaded or recommended
 by Aerial.
+
+Lite shares this phone page but has no Files screen or file inbox, so the page hides the Files tab
+when its state has no `files` list.
 
 ## Phone page
 
@@ -47,13 +52,14 @@ everything else to Files.
 
 ## TV screen
 
-Control Center → **Files** lists `Download/Aerial` with a size and date. Selecting a file opens a
-detail page:
+Control Center → **Files** lists the name and size of each file; selecting one opens a detail page
+with its type, date, and actions:
 
-- **APK**: package name, version, and an **Install** action. The APK is copied to Aerial's cache
-  and handed to the system installer as a `content://` FileProvider URI with a temporary read grant.
-  Android 8+ checks `canRequestPackageInstalls()` and opens the TV's "install unknown apps" page
-  when needed. Aerial never installs anything itself and never downloads anything for this.
+- **APK**: an **Install** action; the system installer shows the package name and version. The APK
+  is copied to Aerial's cache and handed to the system installer as a `content://` FileProvider URI
+  with a temporary read grant. Android 8+ checks `canRequestPackageInstalls()` and opens the TV's
+  "install unknown apps" page when needed. Aerial never installs anything itself and never downloads
+  anything for this.
 - **Image**: an in-app preview, decoded to the screen size.
 - **Text**: the first 64 KB, scrollable.
 - Other files: **Open with** the system's chooser (video player, gallery, etc.).

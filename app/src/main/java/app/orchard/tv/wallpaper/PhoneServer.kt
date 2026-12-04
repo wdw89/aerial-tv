@@ -140,7 +140,7 @@ class PhoneServer private constructor(private val context: Context, private val 
                     if (removed) onMain { Wallpapers.videosChanged() }
                     json(state().put("removed", removed))
                 }
-                session.method == Method.POST && path == "/api/files/send" -> file(session)
+                session.method == Method.POST && path == "/api/files/send" -> receiveFile(session)
                 session.method == Method.POST && path == "/api/files/delete" -> {
                     val removed = FileStore.delete(context, form(session)["id"].orEmpty())
                     json(state().put("removed", removed))
@@ -275,6 +275,7 @@ class PhoneServer private constructor(private val context: Context, private val 
                 }
             })
             .put("fileRoom", FileStore.room(context))
+            .put("fileFree", FileStore.freeSpace(context))
             .put("fileNeedsStorage", FileStore.needsStoragePermission(context))
             .put("focusStyle", AerialSettings.focusStyle.key)
             .put("kids", kidsState())
@@ -512,7 +513,7 @@ class PhoneServer private constructor(private val context: Context, private val 
      * One file per request, the bytes as the body and the name and type in the address. It goes to
      * the public Download/Aerial folder (FileStore), not to Aerial's private photos or videos.
      */
-    private fun file(session: IHTTPSession): Response {
+    private fun receiveFile(session: IHTTPSession): Response {
         val length = session.headers["content-length"]?.toLongOrNull() ?: 0L
         val name = session.parameters["name"]?.firstOrNull().orEmpty()
         val type = session.parameters["type"]?.firstOrNull().orEmpty()

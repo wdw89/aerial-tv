@@ -987,7 +987,8 @@ fun HomeScreen(
 
         FilesScreen(
             visible = overlay is Overlay.Files,
-            onOpen = { vm.overlay = Overlay.None; onOpen(it) },
+            // Keep the inbox behind the app or installer it opens: Back returns to the list.
+            onOpen = onOpen,
             onClose = { vm.overlay = Overlay.ControlCenter() },
         )
 

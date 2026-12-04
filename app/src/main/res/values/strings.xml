@@ -359,4 +359,5 @@
     <string name="files_no_app">No app on this TV can open this file.</string>
     <string name="files_preview_failed">Could not read this file.</string>
     <string name="files_need_permission">Allow Aerial to install unknown apps, then try Install again.</string>
+    <string name="files_refresh">Refresh</string>
 </resources>

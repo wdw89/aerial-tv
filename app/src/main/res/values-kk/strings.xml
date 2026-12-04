@@ -351,4 +351,5 @@
     <string name="files_no_app">Бұл теледидарда бұл файлды ашатын қолданба жоқ.</string>
     <string name="files_preview_failed">Файлды оқу мүмкін болмады.</string>
     <string name="files_need_permission">Aerial-ға белгісіз қолданбаларды орнатуға рұқсат беріп, қайтадан «Орнату» түймесін басыңыз.</string>
+    <string name="files_refresh">Жаңарту</string>
 </resources>
