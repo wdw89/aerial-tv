@@ -50,7 +50,7 @@ import java.security.SecureRandom
  * send photos, give an app's tile a picture of one's own, and name the weather's city. Choosing
  * pictures or typing a place with a remote is slow; with a phone it is not.
  *
- * It listens on the local network while Aerial runs (see [listen]), and every address carries a
+ * It listens on the local network while Personalize is open (see [listen]), and every address carries a
  * random token shown only on the TV (the QR code and the address under it), so another device on
  * the network cannot use it by guessing. The token stays the same from one start to the next.
  */
@@ -603,9 +603,9 @@ class PhoneServer private constructor(private val context: Context, private val 
         private var running: PhoneServer? = null
 
         /**
-         * Listens for as long as Aerial runs, from Home's start (MainActivity.startWork), so a
-         * computer can open the page at any time without Personalize open on the TV. On every
-         * interface: the address the TV has may change, the page stays the same.
+         * Listens while Personalize is open: WallpaperSheet starts it on open and stops it on
+         * dismiss, so the port is not open while the viewer is elsewhere. On every interface: the
+         * address the TV has may change, the page stays the same.
          */
         @Synchronized
         fun listen(context: Context): PhoneServer? {
@@ -616,6 +616,14 @@ class PhoneServer private constructor(private val context: Context, private val 
                     running = it
                 }
             }.onFailure { Log.w(TAG, "could not listen", it) }.getOrNull()
+        }
+
+        /** Stops the page; called when the sheet that shows the QR closes. */
+        @Synchronized
+        fun stop() {
+            val server = running ?: return
+            running = null
+            runCatching { server.stop() }.onFailure { Log.w(TAG, "could not stop", it) }
         }
 
         /** The address to put in the QR code, listening first if need be, or null offline. */

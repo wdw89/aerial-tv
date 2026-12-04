@@ -42,6 +42,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
@@ -151,13 +152,23 @@ fun WallpaperSheet(
 
     BackHandler(enabled = visible, onBack = onDismiss)
 
-    // The phone page listens all along (PhoneServer.listen); the address is read again each time,
-    // as the TV's may have changed.
+    // The phone page listens only while this sheet is open; the address is read each time, as
+    // the TV's may have changed.
     LaunchedEffect(visible) {
         if (!visible) return@LaunchedEffect
-        val url = withContext(Dispatchers.IO) { PhoneServer.start(context) }
+        val url = try {
+            withContext(Dispatchers.IO) { PhoneServer.start(context) }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // The sheet closed while the server was starting: do not leave the port open.
+            PhoneServer.stop()
+            throw e
+        }
         phoneUrl = url
         qr = url?.let { withContext(Dispatchers.Default) { PhoneServer.qr(it).asImageBitmap() } }
+    }
+    // Closing the sheet closes the port; reopening starts it again.
+    DisposableEffect(visible) {
+        onDispose { if (visible) Thread { PhoneServer.stop() }.start() }
     }
 
     val shown = remember { MutableTransitionState(false) }
