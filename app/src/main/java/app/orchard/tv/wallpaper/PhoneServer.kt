@@ -27,6 +27,8 @@ import app.orchard.tv.guard.KidsWatch
 import android.os.SystemClock
 import app.orchard.tv.system.Diagnostics
 import app.orchard.tv.system.currentNetwork
+import app.orchard.tv.files.FileStore
+import app.orchard.tv.files.SaveResult
 import app.orchard.tv.settings.FocusStyle
 import app.orchard.tv.weather.Weather
 import androidx.core.graphics.createBitmap
@@ -136,6 +138,11 @@ class PhoneServer private constructor(private val context: Context, private val 
                 session.method == Method.POST && path == "/api/videos/delete" -> {
                     val removed = ScreensaverVideos.delete(context, form(session)["id"].orEmpty())
                     if (removed) onMain { Wallpapers.videosChanged() }
+                    json(state().put("removed", removed))
+                }
+                session.method == Method.POST && path == "/api/files/send" -> file(session)
+                session.method == Method.POST && path == "/api/files/delete" -> {
+                    val removed = FileStore.delete(context, form(session)["id"].orEmpty())
                     json(state().put("removed", removed))
                 }
                 path.startsWith("/tile/") -> tile(java.net.URLDecoder.decode(path.removePrefix("/tile/"), "UTF-8"), own = session.parameters["art"]?.firstOrNull() == "own")
@@ -262,6 +269,13 @@ class PhoneServer private constructor(private val context: Context, private val 
                 ScreensaverVideos.all(context).forEach { put(JSONObject().put("id", it.id).put("name", it.name)) }
             })
             .put("videoRoom", ScreensaverVideos.room(context))
+            .put("files", JSONArray().apply {
+                FileStore.list(context).forEach {
+                    put(JSONObject().put("id", it.uri.toString()).put("name", it.name).put("size", it.size).put("mime", it.mime))
+                }
+            })
+            .put("fileRoom", FileStore.room(context))
+            .put("fileNeedsStorage", FileStore.needsStoragePermission(context))
             .put("focusStyle", AerialSettings.focusStyle.key)
             .put("kids", kidsState())
             .put("wallpaperAlwaysMoves", AerialSettings.wallpaperAlwaysMoves)
@@ -492,6 +506,27 @@ class PhoneServer private constructor(private val context: Context, private val 
         if (saved) onMain { Wallpapers.videosChanged() }
         // A refused or broken film leaves unread bytes behind; do not read them as the next request.
         return json(state().put("saved", saved)).apply { if (!saved) closeConnection(true) }
+    }
+
+    /**
+     * One file per request, the bytes as the body and the name and type in the address. It goes to
+     * the public Download/Aerial folder (FileStore), not to Aerial's private photos or videos.
+     */
+    private fun file(session: IHTTPSession): Response {
+        val length = session.headers["content-length"]?.toLongOrNull() ?: 0L
+        val name = session.parameters["name"]?.firstOrNull().orEmpty()
+        val type = session.parameters["type"]?.firstOrNull().orEmpty()
+        val result = FileStore.receive(context, session.inputStream, length, name, type)
+        val body = state().put("saved", result is SaveResult.Saved)
+        when (result) {
+            SaveResult.NeedsStorage -> body.put("needsStorage", true)
+            SaveResult.TooLarge -> body.put("tooLarge", true)
+            SaveResult.NoRoom -> body.put("noRoom", true)
+            SaveResult.BadName -> body.put("badName", true)
+            else -> {}
+        }
+        // Nothing was read when the file was refused; do not leave the body for the next request.
+        return json(body).apply { if (result !is SaveResult.Saved) closeConnection(true) }
     }
 
     // NanoHTTPD writes the whole body to the cache before we see it; keep a stray or hostile

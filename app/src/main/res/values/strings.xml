@@ -336,4 +336,27 @@
     <string name="ss_sleep">Standby</string>
     <string name="ss_sleep_hint">No screensaver: when the time comes, the TV goes to standby, as with its power button. Many TVs then wake only with the power button.</string>
     <string name="cc_update_to">Update to %1$s</string>
+    <string name="cc_files">Files</string>
+    <string name="files_title">Files</string>
+    <string name="files_subtitle">Download/Aerial · sent from your phone</string>
+    <string name="files_room">%1$s GB per file</string>
+    <string name="files_loading">Loading…</string>
+    <string name="files_empty">Nothing here yet. Open the phone page and send files from the Files tab.</string>
+    <string name="files_allow_storage">Allow storage</string>
+    <string name="files_allow_storage_hint">Android 6–9 needs this before the phone can save files in Download/Aerial.</string>
+    <string name="files_back">Back</string>
+    <string name="files_install">Install</string>
+    <string name="files_view">View</string>
+    <string name="files_open_with">Open with…</string>
+    <string name="files_delete">Delete</string>
+    <string name="files_delete_confirm">Delete “%1$s”? This cannot be undone.</string>
+    <string name="files_cancel">Cancel</string>
+    <string name="files_deleted">File deleted</string>
+    <string name="files_delete_failed">Could not delete this file. It may belong to another app.</string>
+    <string name="files_invalid_apk">This file is not a valid APK.</string>
+    <string name="files_install_failed">Could not prepare this APK for the installer.</string>
+    <string name="files_no_installer">No package installer is available on this TV.</string>
+    <string name="files_no_app">No app on this TV can open this file.</string>
+    <string name="files_preview_failed">Could not read this file.</string>
+    <string name="files_need_permission">Allow Aerial to install unknown apps, then try Install again.</string>
 </resources>

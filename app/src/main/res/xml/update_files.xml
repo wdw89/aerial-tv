@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The downloaded update, handed to the system installer (update/Updates.kt). -->
+<!-- The downloaded update and the APK the owner chose to install are handed to the system
+     installer (update/Updates.kt, files/FileStore.kt). Download/Aerial is the public folder the
+     phone page writes to; it is shared only through a temporary grant on Android 9 and below. -->
 <paths>
     <cache-path name="updates" path="updates/" />
+    <cache-path name="install" path="install/" />
+    <external-path name="downloads" path="Download/Aerial/" />
 </paths>

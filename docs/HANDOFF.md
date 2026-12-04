@@ -2,6 +2,15 @@
 
 写给接手 Aerial 的人或 AI。先读这份，再读 [ARCHITECTURE.md](ARCHITECTURE.md) 和 [devices/](devices/)。
 
+## 未发布：手机页传文件 / 电视「文件」（分支 `feature/file-transfer`）
+
+- 手机页新增 **Files** 标签，可传任意文件（含 APK）；文件存到电视的 **公共 `Download/Aerial`**。Android 10+ 走 `MediaStore.Downloads`（`RELATIVE_PATH=Download/Aerial`），不需要存储权限；Android 5–9 直接写公共目录，Android 6–9 要在电视的「文件」页允许存储。单文件最多 2 GB，始终留 1 GiB。
+- 控制中心 →「文件」列出 Aerial 自己写进 `Download/Aerial` 的文件；APK 可选中后交给系统安装器（FileProvider + `application/vnd.android.package-archive`，Android 8+ 先查 `canRequestPackageInstalls`），图片和文本可在应用内预览，其他文件用系统应用打开，可删除。不是通用文件管理器，不列 U 盘或别的 App 放进来的文件。
+- 这是户主 2026-12-04 定的原则例外：手机页可传 APK，电视只在户主选中后调系统安装器，不静默安装、不自动下载、不推荐或内置应用商店；`AGENTS.md` 已改，`docs/FILES.md` 记录了存储和范围。
+- 已做：标准/guard release 编译和 lintVital 通过；`FileStoreTest` 6 条过（名称清洗、MIME、重名）；Android 16（sdk 36）模拟器上用 phone API 传文本和 APK，`/sdcard/Download/Aerial` 可见，Files 页列出、详情和安装 Intent 打开系统安装器，文本预览正常，delete API 删除成功。
+- **没有验证**：小米 / TCL 真机；Android 5–9 的存储权限和直接写目录；Android 10/11 的 MediaStore；图片预览（模拟器最后没截到）；电视上的删除确认；手机浏览器里实际点上传（只用 curl 调了接口）；安装器走完安装。
+- 注意：卸载重装后，旧安装写进 `Download/Aerial` 的文件仍在公共目录，但新安装不再拥有它们（Android 11+），Files 页列不出来；电视自带的文件管理器仍能打开/删除。重装后要重新传。
+
 ## 现状（2026-11-27）
 
 - **2.21（versionCode 170），Lite 1.43（45），2026-11-27 发布**（[v2.21](https://github.com/pengchujin/aerial-tv/releases/tag/v2.21)）：下面巡检的 #1783 #1788 #1787 #1789 #1712 #1781 和解锁前绑定的守护崩溃；Lite 同步了 #1712。三个包签名 e089…6685，standard 单测 291 个、Lite lint 0 错误。两台装正式包回归：小米 MFTR0（install-multiple + 31.dm，speed-profile / install-dm）selftest 守护、主页键从设置 0.3 s、8 个信号源；TCL（`install.sh guard`，adb 安装 `INSTALL_FAILED_VERIFICATION_FAILURE` 后自动走多屏互动，截图确认焦点在「同意」后确定，compile speed）selftest 守护、主页键从浏览器 0.2 s、7 个信号源，两个 walleve 服务、AerialDream 屏保、开机进入和 `APP_AUTO_START` 不变。官网已部署：两个域名 `/download/version.txt`=v2.21，notes.json 第一条 2.21，三个 APK 字节数和 Release 一致（standard 3247531、guard 3247342、lite 1013452），`/diag/aerial-710.apk` 还在。#1783 #1788 #1787 #1789 #1712 #1781 贴了发布链接（`local/triage/release-2.21-posts.py`），issue 留着等确认。下次发版 versionCode ≥ 171，Lite ≥ 46。

@@ -328,4 +328,27 @@
     <string name="ss_sleep">Сон</string>
     <string name="ss_sleep_hint">Без заставки: коли мине час, телевізор переходить у режим очікування, як від кнопки живлення. Багато телевізорів потім вмикаються лише кнопкою живлення.</string>
     <string name="cc_update_to">Оновити до %1$s</string>
+    <string name="cc_files">Файли</string>
+    <string name="files_title">Файли</string>
+    <string name="files_subtitle">Download/Aerial · файли з телефона</string>
+    <string name="files_room">До %1$s ГБ на файл</string>
+    <string name="files_loading">Завантаження…</string>
+    <string name="files_empty">Тут поки нічого немає. Відкрийте сторінку телефона й надішліть файли на вкладці «Файли».</string>
+    <string name="files_allow_storage">Дозволити сховище</string>
+    <string name="files_allow_storage_hint">Android 6–9 потребує цього дозволу, щоб телефон міг зберігати файли в Download/Aerial.</string>
+    <string name="files_back">Назад</string>
+    <string name="files_install">Встановити</string>
+    <string name="files_view">Переглянути</string>
+    <string name="files_open_with">Відкрити в іншому застосунку…</string>
+    <string name="files_delete">Видалити</string>
+    <string name="files_delete_confirm">Видалити «%1$s»? Скасувати це буде неможливо.</string>
+    <string name="files_cancel">Скасувати</string>
+    <string name="files_deleted">Файл видалено</string>
+    <string name="files_delete_failed">Не вдалося видалити файл. Можливо, він належить іншому застосунку.</string>
+    <string name="files_invalid_apk">Це не дійсний APK.</string>
+    <string name="files_install_failed">Не вдалося підготувати APK для інсталятора.</string>
+    <string name="files_no_installer">На цьому телевізорі немає інсталятора пакетів.</string>
+    <string name="files_no_app">На цьому телевізорі немає застосунку, який відкриває цей файл.</string>
+    <string name="files_preview_failed">Не вдалося прочитати файл.</string>
+    <string name="files_need_permission">Дозвольте Aerial встановлювати невідомі застосунки, потім знову натисніть «Встановити».</string>
 </resources>

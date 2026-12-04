@@ -20,10 +20,10 @@
     <!-- Android 12+: the update from Control Center installs without the system's confirmation page,
          which some firmwares lack (Xiaomi MiTV-MFTR0), so its dex metadata is not lost. -->
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
-    <!-- Some Android 5/6 TV firmwares deny even their app-specific external cache without these.
-         Requested at runtime on Android 6 only when the update directory is not writable (#592). -->
-    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="23" />
-    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="23" />
+    <!-- The update cache on Android 6 (#592), and the public Download/Aerial folder on
+         Android 6-9. Android 10+ writes through MediaStore and needs neither permission. -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Both granted only over ADB by tools/install.sh, never requested in the app:
          - WRITE_SECURE_SETTINGS lets Aerial turn Home Guard back on after firmwares that

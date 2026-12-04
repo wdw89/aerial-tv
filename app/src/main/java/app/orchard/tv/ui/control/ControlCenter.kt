@@ -393,6 +393,12 @@ private fun MainPage(
             focusRequester = personalizeFocus,
             onClick = { vm.overlay = Overlay.Wallpaper() },
         )
+        // What the phone sent: Download/Aerial, with an install action for APKs.
+        MenuRow(
+            Glyph.Folder,
+            stringResource(R.string.cc_files),
+            onClick = { vm.overlay = Overlay.Files },
+        )
         // What the TV opens when switched on: easy to forget, and puzzling when it happens.
         vm.bootTargetLabel()?.let { name ->
             MenuRow(

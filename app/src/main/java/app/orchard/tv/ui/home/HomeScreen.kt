@@ -81,6 +81,7 @@ import app.orchard.tv.settings.Restricted
 import app.orchard.tv.guard.KidsWatch
 import app.orchard.tv.apps.AppEntry
 import app.orchard.tv.ui.control.ControlCenter
+import app.orchard.tv.ui.files.FilesScreen
 import app.orchard.tv.ui.wallpaper.SheetCovers
 import app.orchard.tv.ui.wallpaper.WallpaperSheet
 import app.orchard.tv.wallpaper.AerialFormats
@@ -637,8 +638,8 @@ fun HomeScreen(
             !inGrid && moving == null
         val sourceInput = Wallpapers.sourceInput
         // Nothing over Home blurs it: a paused film stays (why: at LiveWallpaper below).
-        val filmStandsIn = overlay == Overlay.None || overlay is Overlay.ControlCenter || overlay is Overlay.Wallpaper ||
-            (overlay is Overlay.AppMenu && overlay.inFolder == null)
+        val filmStandsIn = overlay == Overlay.None || overlay is Overlay.ControlCenter || overlay is Overlay.Files ||
+            overlay is Overlay.Wallpaper || (overlay is Overlay.AppMenu && overlay.inFolder == null)
         when {
             Wallpapers.selectedId == Wallpapers.LIVE -> LiveWallpaper(
                 moving = filmMoves,
@@ -982,6 +983,12 @@ fun HomeScreen(
             onShelf = !pastShelf,
             focusInputSettings = (overlay as? Overlay.ControlCenter)?.focusInputSettings == true,
             focus = (overlay as? Overlay.ControlCenter)?.focus ?: ControlCenterFocus.Default,
+        )
+
+        FilesScreen(
+            visible = overlay is Overlay.Files,
+            onOpen = { vm.overlay = Overlay.None; onOpen(it) },
+            onClose = { vm.overlay = Overlay.ControlCenter() },
         )
 
         FolderView(
