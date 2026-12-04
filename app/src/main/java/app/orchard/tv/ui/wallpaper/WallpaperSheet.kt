@@ -35,12 +35,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -108,6 +111,7 @@ import app.orchard.tv.wallpaper.WallpaperKind
 import app.orchard.tv.wallpaper.Wallpapers
 import app.orchard.tv.weather.Weather
 import app.orchard.tv.weather.WeatherKind
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -161,13 +165,6 @@ fun WallpaperSheet(
     val settled = shown.isIdle && shown.currentState
     LaunchedEffect(settled) { onSettled(settled) }
 
-    // Hidden apps return to this sheet; wait until its entrance has settled before requesting focus.
-    LaunchedEffect(visible, focusTarget, settled) {
-        if (!visible || !settled || focusTarget != WallpaperFocus.HiddenApps) return@LaunchedEffect
-        withFrameNanos { }
-        runCatching { hiddenAppsFocus.requestFocus() }
-    }
-
     AnimatedVisibility(visible = visible, enter = fadeIn(tween(220, easing = Motion.EaseOut)), exit = fadeOut(tween(180, easing = Motion.EaseOut)), modifier = Modifier.fillMaxSize()) {
         // A tap above the sheet closes it, back to Control Center as Back does. Once the sheet is
         // in, the dimming stops where it starts: the sheet is opaque.
@@ -190,276 +187,46 @@ fun WallpaperSheet(
                 // this sheet, so the wallpaper above it stays sharp while you choose, and the
                 // app grid must not show through.
                 .liquidGlass(SheetCorner, bottomCorners = false)
-                .padding(start = 40.dp, end = 32.dp, top = 24.dp),
+                .padding(start = 40.dp, end = 32.dp, top = 24.dp, bottom = 12.dp),
         ) {
+            var page by remember { mutableStateOf(SettingsPage.Wallpaper) }
+            val railFocus = remember { FocusRequester() }
             val scroll = rememberScrollState()
             val scope = rememberCoroutineScope()
-            // How Home looks, in the order you see it: the picture behind everything, how Home
-            // is laid out over it, what replaces it when idle, then the weather and the PIN.
-            // Settings sit in tvOS-style grouped rows; each group's note follows the focused row.
+            // Focus waits for the sheet to settle, then goes to the rail (or to Hidden Apps).
+            LaunchedEffect(visible, settled, focusTarget) {
+                if (!visible || !settled) return@LaunchedEffect
+                if (focusTarget == WallpaperFocus.HiddenApps) {
+                    if (page != SettingsPage.Home) page = SettingsPage.Home
+                    withFrameNanos { }
+                    withFrameNanos { }
+                    runCatching { hiddenAppsFocus.requestFocus() }
+                } else {
+                    withFrameNanos { }
+                    runCatching { railFocus.requestFocus() }
+                }
+            }
+            LaunchedEffect(page) { scroll.scrollTo(0) }
+            SettingsRail(page, onSelect = { page = it }, selectedFocus = railFocus)
+            Spacer(Modifier.width(24.dp))
             Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(scroll).latestBringIntoView(scroll)) {
-                BasicText(stringResource(R.string.wp_title), style = Type.LargeTitle)
-                Spacer(Modifier.height(16.dp))
-                SectionTitle(R.string.wp_wallpaper)
-                WallpaperRows(takeFocus && focusTarget == WallpaperFocus.Default)
-                // Only for the owner's videos: whether keys stop them. The aerial films always move.
-                if (Wallpapers.isVideo()) Group { note ->
-                    Choices(
-                        R.string.st_play, stringResource(R.string.st_play_hint), note,
-                        listOf(false to R.string.st_play_still, true to R.string.st_play_always),
-                        AerialSettings.wallpaperAlwaysMoves, AerialSettings::chooseWallpaperAlwaysMoves, first = true,
-                    )
+                if (page != SettingsPage.Phone) {
+                    BasicText(stringResource(page.title), style = Type.Title)
+                    Spacer(Modifier.height(10.dp))
                 }
-                // Only for "My Photos, in turn": how often the next photo comes (issue #1314).
-                if (Wallpapers.selectedId == Wallpapers.ROTATE_PHOTOS) Group { note ->
-                    Choices(
-                        R.string.st_photo_every, stringResource(R.string.st_photo_every_hint), note,
-                        AerialSettings.PHOTO_MINUTES.map { m ->
-                            m to when {
-                                m >= AerialSettings.DAY_MINUTES -> stringResource(R.string.st_photo_every_day)
-                                m >= 60 -> stringResource(R.string.kids_h, m / 60)
-                                else -> stringResource(R.string.kids_m, m)
-                            }
-                        },
-                        AerialSettings.photoMinutes, { AerialSettings.choosePhotoMinutes(it); Wallpapers.rotateIfDue() }, first = true,
-                    )
-                }
-
-                Spacer(Modifier.height(6.dp))
-                SectionTitle(R.string.st_home_layout)
-                // What is on Home and where; then the clock; then how the remote feels.
-                Group { note ->
-                    Choices(
-                        R.string.st_layout, stringResource(R.string.st_home_layout_hint), note,
-                        listOf(true to R.string.st_home_one_row, false to R.string.st_home_standard),
-                        AerialSettings.oneRowHome, AerialSettings::chooseOneRowHome, first = true,
-                    )
-                    // Two rows show the second row whole; only one row has a peek to hide.
-                    if (AerialSettings.oneRowHome) Choices(
-                        R.string.st_peek, stringResource(R.string.st_peek_hint), note,
-                        listOf(true to R.string.st_peek_show, false to R.string.st_peek_hide),
-                        AerialSettings.peekNextRow, AerialSettings::choosePeekNextRow,
-                    )
-                    Choices(
-                        R.string.st_columns, stringResource(R.string.st_columns_hint), note,
-                        AerialSettings.HOME_COLUMNS.map { it to it.toString() },
-                        AerialSettings.homeColumns, AerialSettings::chooseHomeColumns,
-                    )
-                    Choices(
-                        R.string.st_plate, stringResource(R.string.st_plate_hint), note,
-                        listOf(true to R.string.st_plate_glass, false to R.string.st_plate_none),
-                        AerialSettings.homePlate, AerialSettings::chooseHomePlate,
-                    )
-                    Choices(
-                        R.string.st_names, stringResource(R.string.st_names_hint), note,
-                        listOf(false to R.string.st_names_focused, true to R.string.st_names_all),
-                        AerialSettings.showAllNames, AerialSettings::chooseShowAllNames,
-                    )
-                    // Apps taken off Home are kept with the rest of how Home looks.
-                    SettingRow(R.string.st_hidden_apps, stringResource(R.string.st_hidden_apps_hint), note) {
-                        ActionChip(
-                            if (hiddenCount == 0) stringResource(R.string.st_hidden_none) else stringResource(R.string.st_hidden_count, hiddenCount),
-                            Glyph.ChevronRight,
-                            onHiddenApps,
-                            focusRequester = hiddenAppsFocus,
-                        )
-                    }
-                    Choices(
-                        R.string.st_home_lock, stringResource(R.string.st_home_lock_hint), note,
-                        listOf(false to R.string.st_off, true to R.string.st_on),
-                        AerialSettings.homeLocked, onHomeLock,
-                    )
-                }
-                Spacer(Modifier.height(10.dp))
-                Group { note ->
-                    Choices(
-                        R.string.st_clock, stringResource(R.string.st_clock_hint), note,
-                        listOf(false to R.string.st_clock_left, true to R.string.st_clock_right),
-                        AerialSettings.clockRight, AerialSettings::chooseClockRight, first = true,
-                    )
-                    Choices(
-                        R.string.st_clock_size, stringResource(R.string.st_clock_size_hint), note,
-                        listOf(false to R.string.st_clock_small, true to R.string.st_clock_large),
-                        AerialSettings.largeClock, AerialSettings::chooseLargeClock,
-                    )
-                    Choices(
-                        R.string.st_clock_hours, stringResource(R.string.st_clock_hours_hint), note,
-                        listOf(ClockHours.System to R.string.st_clock_hours_system, ClockHours.H24 to R.string.st_clock_hours_24, ClockHours.H12 to R.string.st_clock_hours_12),
-                        AerialSettings.clockHours, AerialSettings::chooseClockHours,
-                    )
-                    Choices(
-                        R.string.wp_weather, null, note,
-                        listOf(true to R.string.st_on, false to R.string.st_off),
-                        AerialSettings.showWeather, AerialSettings::chooseShowWeather,
-                    )
-                }
-                Spacer(Modifier.height(10.dp))
-                Group { note ->
-                    Choices(
-                        R.string.st_focus_style, null, note,
-                        listOf(FocusStyle.HighContrast to R.string.st_focus_high, FocusStyle.Standard to R.string.st_focus_standard),
-                        AerialSettings.focusStyle, AerialSettings::chooseFocusStyle, first = true,
-                        hintOf = { stringResource(if (it == FocusStyle.HighContrast) R.string.st_focus_high_hint else R.string.st_focus_standard_hint) },
-                    )
-                    Choices(
-                        R.string.st_sounds, null, note,
-                        listOf(UiSounds.Tv to R.string.st_sounds_tv, UiSounds.Aerial to R.string.st_sounds_aerial, UiSounds.Off to R.string.st_off),
-                        AerialSettings.uiSounds, { AerialSettings.chooseUiSounds(it); Sounds.prepare() },
-                        hintOf = {
-                            when (it) {
-                                UiSounds.Tv -> stringResource(R.string.st_sounds_tv_hint)
-                                UiSounds.Aerial -> stringResource(R.string.st_sounds_hint)
-                                UiSounds.Off -> null
-                            }
-                        },
-                    )
-                    Choices(
-                        R.string.st_effects, null, note,
-                        listOf(Effects.Auto to R.string.st_effects_auto, Effects.Full to R.string.st_effects_full, Effects.Lite to R.string.st_effects_lite),
-                        AerialSettings.effects, AerialSettings::chooseEffects,
-                        hintOf = {
-                            stringResource(
-                                if (it == Effects.Auto && AerialSettings.lowEnd) R.string.st_effects_auto_lite_hint
-                                else R.string.st_effects_hint,
-                            )
-                        },
-                    )
-                }
-
-                Spacer(Modifier.height(22.dp))
-                SectionTitle(R.string.wp_screensaver)
-                Group { note ->
-                    // The note is the focused chip's (the chosen one's on "Start Now"), issue #1782.
-                    var focusedMode by remember { mutableStateOf<ScreensaverMode?>(null) }
-                    val mode = focusedMode ?: Wallpapers.screensaver
-                    SettingRow(
-                        R.string.ss_kind,
-                        when {
-                            mode == ScreensaverMode.Videos -> stringResource(R.string.ss_videos_hint)
-                            mode == ScreensaverMode.System -> stringResource(R.string.ss_system_hint)
-                            mode == ScreensaverMode.Sleep -> stringResource(R.string.ss_sleep_hint)
-                            // Following the wallpaper is what the chosen mode does until one is picked.
-                            mode == Wallpapers.screensaver && Wallpapers.screensaverFollows -> stringResource(R.string.ss_follow_hint)
-                            AerialSettings.backStartsScreensaver -> stringResource(R.string.ss_back_hint)
-                            else -> null
-                        },
-                        note, first = true,
-                    ) { ScreensaverChoice(onStartScreensaver, onFocusMode = { focusedMode = it }) }
-                    // Only the qualities this TV can play; a 1080p-only TV has nothing to choose.
-                    val qualities = remember { AerialFormats.supported(context) }
-                    if (qualities.size > 1) {
-                        // The films kept on the TV (AerialSet, AerialStream): how many, how much
-                        // space at most, and how they change. In place of the quality's own note,
-                        // as a note shows two lines at most.
-                        val keeps = stringResource(
-                            R.string.ss_aerial_keeps,
-                            remember { android.text.format.Formatter.formatShortFileSize(context, AerialStream.keepLimit(context)) },
-                            AerialSet.MAX,
-                        )
-                        Choices(
-                            R.string.ss_quality, keeps, note,
-                            listOf(AerialQuality.Auto to R.string.ss_quality_auto, AerialQuality.Hd to R.string.ss_quality_hd) +
-                                listOf(AerialQuality.Uhd to R.string.ss_quality_uhd, AerialQuality.DolbyVision to R.string.ss_quality_dv)
-                                    .filter { it.first in qualities },
-                            AerialSettings.aerialQuality, AerialSettings::chooseAerialQuality,
-                        )
-                    }
-                    // The clock screensaver is its clock, and the others show none.
-                    if (Wallpapers.screensaver == ScreensaverMode.Aerial || Wallpapers.screensaver == ScreensaverMode.Photos) Choices(
-                        R.string.ss_show_time, stringResource(R.string.ss_show_time_hint), note,
-                        listOf(true to R.string.st_on, false to R.string.st_off),
-                        AerialSettings.screensaverClock, AerialSettings::chooseScreensaverClock,
-                    )
-                    if (Wallpapers.screensaver == ScreensaverMode.Aerial || Wallpapers.screensaver == ScreensaverMode.Photos) Choices(
-                        R.string.ss_show_caption, stringResource(R.string.ss_show_caption_hint), note,
-                        listOf(true to R.string.st_on, false to R.string.st_off),
-                        AerialSettings.screensaverCaption, AerialSettings::chooseScreensaverCaption,
-                    )
-                    // The firmware's screensaver starts on the firmware's timer: Aerial's delay
-                    // did nothing there, and Xiaomi's 1 minute came before the 5 chosen (issue #675).
-                    if (Wallpapers.screensaver == ScreensaverMode.System) SettingRow(R.string.ss_delay, null, note) {
-                        val delay = remember { SystemScreensaver.firmwareDelayMs(context) }
-                        BasicText(
-                            when {
-                                delay == null -> stringResource(R.string.ss_delay_system)
-                                delay == 0L -> stringResource(R.string.ss_delay_system_off)
-                                else -> stringResource(R.string.ss_delay_system_minutes, ((delay + 30_000) / 60_000).coerceAtLeast(1).toInt())
-                            },
-                            style = Type.Body.copy(color = Palette.SecondaryLabel),
-                            modifier = Modifier.padding(end = 8.dp),
-                        )
-                    } else Choices(
-                        R.string.ss_delay, null, note,
-                        AerialSettings.screensaverChoices.map {
-                            it to if (it == AerialSettings.NEVER) stringResource(R.string.ss_never) else stringResource(R.string.ss_minutes, it)
-                        },
-                        AerialSettings.screensaverMinutes, AerialSettings::chooseScreensaverMinutes,
-                    )
-                    Choices(
-                        R.string.ss_back, stringResource(R.string.ss_back_choice_hint), note,
-                        listOf(true to R.string.ss_back_on, false to R.string.ss_back_off),
-                        AerialSettings.backStartsScreensaver, AerialSettings::chooseBackStartsScreensaver,
-                    )
-                }
-
-                Spacer(Modifier.height(22.dp))
-                SectionTitle(R.string.wp_weather)
-                Group(stringResource(if (Weather.chosen) R.string.wp_weather_chosen else R.string.wp_weather_guessed)) { note ->
-                    SettingRow(R.string.wp_weather_city, null, note, first = true) { WeatherValue() }
-                }
-
-                // One row says what it is; a title over it would only repeat it.
-                Spacer(Modifier.height(10.dp))
-                Group(stringResource(R.string.st_pin_hint)) { note ->
-                    SettingRow(R.string.st_pin, null, note, first = true) {
-                        // No scroll of its own here: About sits below now, and a scroll to the
-                        // bottom after the focus's own made the sheet jump on every Up (#1606).
-                        PinChoice(onPin)
-                    }
-                    SettingRow(R.string.st_kids, stringResource(R.string.st_kids_hint), note) {
-                        ActionChip(
-                            when {
-                                !Restricted.enabled -> stringResource(R.string.st_off)
-                                Restricted.kind == RestrictedKind.Kids -> stringResource(R.string.kids_kind_kids)
-                                else -> stringResource(R.string.kids_kind_elders)
-                            },
-                            Glyph.ChevronRight,
-                            onKids,
-                        )
-                    }
-                }
-                // About Aerial, last (issue #1606): Control Center shows only a new version.
-                Spacer(Modifier.height(22.dp))
-                SectionTitle(R.string.cc_about)
-                Group(stringResource(R.string.cc_about_version, Updates.current) + " · " + BuildConfig.FLAVOR) { note ->
-                    val latest = Updates.available
-                    SettingRow(R.string.cc_about_update, null, note, first = true) {
-                        // Now the last row that takes focus: bring the note under it into view too.
-                        Box(Modifier.onFocusChanged { if (it.hasFocus) scope.launch { scroll.animateScrollTo(scroll.maxValue) } }) {
-                            ActionChip(
-                                latest?.let { stringResource(R.string.cc_update_to, it) } ?: stringResource(R.string.cc_about_latest),
-                                Glyph.ChevronRight,
-                                // Nothing newer known: look again now.
-                                onClick = { if (latest != null) onUpdate() else Updates.checkIfStale(force = true) },
-                            )
-                        }
-                    }
-                    val (dot, label) = when (homeStatus) {
-                        HomeStatus.Default -> Palette.Green to R.string.cc_home_default
-                        HomeStatus.Guarded -> Palette.Green to R.string.cc_home_guarded
-                        HomeStatus.NotDefault -> Palette.Orange to R.string.cc_home_not_default
-                    }
-                    // Not a control: shown as a row of the group, without focus.
-                    Box(Modifier.padding(start = 18.dp).fillMaxWidth().height(1.dp).background(Palette.Hairline))
-                    Row(Modifier.fillMaxWidth().height(58.dp).padding(start = 18.dp, end = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-                        BasicText(stringResource(label), style = Type.Body, modifier = Modifier.weight(1f), maxLines = 1)
-                        Box(Modifier.size(10.dp).clip(CircleShape).background(dot))
+                CompositionLocalProvider(LocalRailFocus provides railFocus) {
+                    when (page) {
+                        SettingsPage.Wallpaper -> WallpaperSettings()
+                        SettingsPage.Home -> HomeSettings(hiddenCount, hiddenAppsFocus, onHiddenApps, onHomeLock)
+                        SettingsPage.Screensaver -> ScreensaverSettings(onStartScreensaver)
+                        SettingsPage.Weather -> WeatherSettings()
+                        SettingsPage.Parents -> ParentsSettings(onPin, onKids)
+                        SettingsPage.About -> AboutSettings(homeStatus, onUpdate, scroll, scope)
+                        SettingsPage.Phone -> PhoneSettings(phoneUrl, qr)
                     }
                 }
                 Spacer(Modifier.height(24.dp))
             }
-            Spacer(Modifier.width(28.dp))
-            PhoneCard(phoneUrl, qr)
         }
     }
 
@@ -479,6 +246,359 @@ fun WallpaperSheet(
     }
 }
 
+
+@Composable
+private fun WallpaperSettings() {
+    WallpaperRows()
+    // Only for the owner's videos: whether keys stop them. The aerial films always move.
+    if (Wallpapers.isVideo()) Group { note ->
+        Choices(
+            R.string.st_play, stringResource(R.string.st_play_hint), note,
+            listOf(false to R.string.st_play_still, true to R.string.st_play_always),
+            AerialSettings.wallpaperAlwaysMoves, AerialSettings::chooseWallpaperAlwaysMoves, first = true,
+        )
+    }
+    // Only for "My Photos, in turn": how often the next photo comes (issue #1314).
+    if (Wallpapers.selectedId == Wallpapers.ROTATE_PHOTOS) Group { note ->
+        Choices(
+            R.string.st_photo_every, stringResource(R.string.st_photo_every_hint), note,
+            AerialSettings.PHOTO_MINUTES.map { m ->
+                m to when {
+                    m >= AerialSettings.DAY_MINUTES -> stringResource(R.string.st_photo_every_day)
+                    m >= 60 -> stringResource(R.string.kids_h, m / 60)
+                    else -> stringResource(R.string.kids_m, m)
+                }
+            },
+            AerialSettings.photoMinutes, { AerialSettings.choosePhotoMinutes(it); Wallpapers.rotateIfDue() }, first = true,
+        )
+    }
+}
+
+@Composable
+private fun HomeSettings(
+    hiddenCount: Int,
+    hiddenAppsFocus: FocusRequester,
+    onHiddenApps: () -> Unit,
+    onHomeLock: (Boolean) -> Unit,
+) {
+    // What is on Home and where; then the clock; then how the remote feels.
+    Group { note ->
+        Choices(
+            R.string.st_layout, stringResource(R.string.st_home_layout_hint), note,
+            listOf(true to R.string.st_home_one_row, false to R.string.st_home_standard),
+            AerialSettings.oneRowHome, AerialSettings::chooseOneRowHome, first = true,
+        )
+        // Two rows show the second row whole; only one row has a peek to hide.
+        if (AerialSettings.oneRowHome) Choices(
+            R.string.st_peek, stringResource(R.string.st_peek_hint), note,
+            listOf(true to R.string.st_peek_show, false to R.string.st_peek_hide),
+            AerialSettings.peekNextRow, AerialSettings::choosePeekNextRow,
+        )
+        Choices(
+            R.string.st_columns, stringResource(R.string.st_columns_hint), note,
+            AerialSettings.HOME_COLUMNS.map { it to it.toString() },
+            AerialSettings.homeColumns, AerialSettings::chooseHomeColumns,
+        )
+        Choices(
+            R.string.st_plate, stringResource(R.string.st_plate_hint), note,
+            listOf(true to R.string.st_plate_glass, false to R.string.st_plate_none),
+            AerialSettings.homePlate, AerialSettings::chooseHomePlate,
+        )
+        Choices(
+            R.string.st_names, stringResource(R.string.st_names_hint), note,
+            listOf(false to R.string.st_names_focused, true to R.string.st_names_all),
+            AerialSettings.showAllNames, AerialSettings::chooseShowAllNames,
+        )
+        // Apps taken off Home are kept with the rest of how Home looks.
+        SettingRow(R.string.st_hidden_apps, stringResource(R.string.st_hidden_apps_hint), note) {
+            ActionChip(
+                if (hiddenCount == 0) stringResource(R.string.st_hidden_none) else stringResource(R.string.st_hidden_count, hiddenCount),
+                Glyph.ChevronRight,
+                onHiddenApps,
+                focusRequester = hiddenAppsFocus,
+            )
+        }
+        Choices(
+            R.string.st_home_lock, stringResource(R.string.st_home_lock_hint), note,
+            listOf(false to R.string.st_off, true to R.string.st_on),
+            AerialSettings.homeLocked, onHomeLock,
+        )
+    }
+    Spacer(Modifier.height(10.dp))
+    Group { note ->
+        Choices(
+            R.string.st_clock, stringResource(R.string.st_clock_hint), note,
+            listOf(false to R.string.st_clock_left, true to R.string.st_clock_right),
+            AerialSettings.clockRight, AerialSettings::chooseClockRight, first = true,
+        )
+        Choices(
+            R.string.st_clock_size, stringResource(R.string.st_clock_size_hint), note,
+            listOf(false to R.string.st_clock_small, true to R.string.st_clock_large),
+            AerialSettings.largeClock, AerialSettings::chooseLargeClock,
+        )
+        Choices(
+            R.string.st_clock_hours, stringResource(R.string.st_clock_hours_hint), note,
+            listOf(ClockHours.System to R.string.st_clock_hours_system, ClockHours.H24 to R.string.st_clock_hours_24, ClockHours.H12 to R.string.st_clock_hours_12),
+            AerialSettings.clockHours, AerialSettings::chooseClockHours,
+        )
+        Choices(
+            R.string.wp_weather, null, note,
+            listOf(true to R.string.st_on, false to R.string.st_off),
+            AerialSettings.showWeather, AerialSettings::chooseShowWeather,
+        )
+    }
+    Spacer(Modifier.height(10.dp))
+    Group { note ->
+        Choices(
+            R.string.st_focus_style, null, note,
+            listOf(FocusStyle.HighContrast to R.string.st_focus_high, FocusStyle.Standard to R.string.st_focus_standard),
+            AerialSettings.focusStyle, AerialSettings::chooseFocusStyle, first = true,
+            hintOf = { stringResource(if (it == FocusStyle.HighContrast) R.string.st_focus_high_hint else R.string.st_focus_standard_hint) },
+        )
+        Choices(
+            R.string.st_sounds, null, note,
+            listOf(UiSounds.Tv to R.string.st_sounds_tv, UiSounds.Aerial to R.string.st_sounds_aerial, UiSounds.Off to R.string.st_off),
+            AerialSettings.uiSounds, { AerialSettings.chooseUiSounds(it); Sounds.prepare() },
+            hintOf = {
+                when (it) {
+                    UiSounds.Tv -> stringResource(R.string.st_sounds_tv_hint)
+                    UiSounds.Aerial -> stringResource(R.string.st_sounds_hint)
+                    UiSounds.Off -> null
+                }
+            },
+        )
+        Choices(
+            R.string.st_effects, null, note,
+            listOf(Effects.Auto to R.string.st_effects_auto, Effects.Full to R.string.st_effects_full, Effects.Lite to R.string.st_effects_lite),
+            AerialSettings.effects, AerialSettings::chooseEffects,
+            hintOf = {
+                stringResource(
+                    if (it == Effects.Auto && AerialSettings.lowEnd) R.string.st_effects_auto_lite_hint
+                    else R.string.st_effects_hint,
+                )
+            },
+        )
+    }
+}
+
+@Composable
+private fun ScreensaverSettings(onStartScreensaver: () -> Unit) {
+    val context = LocalContext.current
+    Group { note ->
+        // The note is the focused chip's (the chosen one's on "Start Now"), issue #1782.
+        var focusedMode by remember { mutableStateOf<ScreensaverMode?>(null) }
+        val mode = focusedMode ?: Wallpapers.screensaver
+        SettingRow(
+            R.string.ss_kind,
+            when {
+                mode == ScreensaverMode.Videos -> stringResource(R.string.ss_videos_hint)
+                mode == ScreensaverMode.System -> stringResource(R.string.ss_system_hint)
+                mode == ScreensaverMode.Sleep -> stringResource(R.string.ss_sleep_hint)
+                // Following the wallpaper is what the chosen mode does until one is picked.
+                mode == Wallpapers.screensaver && Wallpapers.screensaverFollows -> stringResource(R.string.ss_follow_hint)
+                AerialSettings.backStartsScreensaver -> stringResource(R.string.ss_back_hint)
+                else -> null
+            },
+            note, first = true,
+        ) { ScreensaverChoice(onStartScreensaver, onFocusMode = { focusedMode = it }) }
+        // Only the qualities this TV can play; a 1080p-only TV has nothing to choose.
+        val qualities = remember { AerialFormats.supported(context) }
+        if (qualities.size > 1) {
+            // The films kept on the TV (AerialSet, AerialStream): how many, how much
+            // space at most, and how they change. In place of the quality's own note,
+            // as a note shows two lines at most.
+            val keeps = stringResource(
+                R.string.ss_aerial_keeps,
+                remember { android.text.format.Formatter.formatShortFileSize(context, AerialStream.keepLimit(context)) },
+                AerialSet.MAX,
+            )
+            Choices(
+                R.string.ss_quality, keeps, note,
+                listOf(AerialQuality.Auto to R.string.ss_quality_auto, AerialQuality.Hd to R.string.ss_quality_hd) +
+                    listOf(AerialQuality.Uhd to R.string.ss_quality_uhd, AerialQuality.DolbyVision to R.string.ss_quality_dv)
+                        .filter { it.first in qualities },
+                AerialSettings.aerialQuality, AerialSettings::chooseAerialQuality,
+            )
+        }
+        // The clock screensaver is its clock, and the others show none.
+        if (Wallpapers.screensaver == ScreensaverMode.Aerial || Wallpapers.screensaver == ScreensaverMode.Photos) Choices(
+            R.string.ss_show_time, stringResource(R.string.ss_show_time_hint), note,
+            listOf(true to R.string.st_on, false to R.string.st_off),
+            AerialSettings.screensaverClock, AerialSettings::chooseScreensaverClock,
+        )
+        if (Wallpapers.screensaver == ScreensaverMode.Aerial || Wallpapers.screensaver == ScreensaverMode.Photos) Choices(
+            R.string.ss_show_caption, stringResource(R.string.ss_show_caption_hint), note,
+            listOf(true to R.string.st_on, false to R.string.st_off),
+            AerialSettings.screensaverCaption, AerialSettings::chooseScreensaverCaption,
+        )
+        // The firmware's screensaver starts on the firmware's timer: Aerial's delay
+        // did nothing there, and Xiaomi's 1 minute came before the 5 chosen (issue #675).
+        if (Wallpapers.screensaver == ScreensaverMode.System) SettingRow(R.string.ss_delay, null, note) {
+            val delay = remember { SystemScreensaver.firmwareDelayMs(context) }
+            BasicText(
+                when {
+                    delay == null -> stringResource(R.string.ss_delay_system)
+                    delay == 0L -> stringResource(R.string.ss_delay_system_off)
+                    else -> stringResource(R.string.ss_delay_system_minutes, ((delay + 30_000) / 60_000).coerceAtLeast(1).toInt())
+                },
+                style = Type.Body.copy(color = Palette.SecondaryLabel),
+                modifier = Modifier.padding(end = 8.dp),
+            )
+        } else Choices(
+            R.string.ss_delay, null, note,
+            AerialSettings.screensaverChoices.map {
+                it to if (it == AerialSettings.NEVER) stringResource(R.string.ss_never) else stringResource(R.string.ss_minutes, it)
+            },
+            AerialSettings.screensaverMinutes, AerialSettings::chooseScreensaverMinutes,
+        )
+        Choices(
+            R.string.ss_back, stringResource(R.string.ss_back_choice_hint), note,
+            listOf(true to R.string.ss_back_on, false to R.string.ss_back_off),
+            AerialSettings.backStartsScreensaver, AerialSettings::chooseBackStartsScreensaver,
+        )
+    }
+}
+
+@Composable
+private fun WeatherSettings() {
+    Group(stringResource(if (Weather.chosen) R.string.wp_weather_chosen else R.string.wp_weather_guessed)) { note ->
+        SettingRow(R.string.wp_weather_city, null, note, first = true) { WeatherValue() }
+    }
+}
+
+@Composable
+private fun ParentsSettings(onPin: (Boolean) -> Unit, onKids: () -> Unit) {
+    // One row says what it is; a title over it would only repeat it.
+    Group(stringResource(R.string.st_pin_hint)) { note ->
+        SettingRow(R.string.st_pin, null, note, first = true) {
+            // No scroll of its own here: About sits below now, and a scroll to the
+            // bottom after the focus's own made the sheet jump on every Up (#1606).
+            PinChoice(onPin)
+        }
+        SettingRow(R.string.st_kids, stringResource(R.string.st_kids_hint), note) {
+            ActionChip(
+                when {
+                    !Restricted.enabled -> stringResource(R.string.st_off)
+                    Restricted.kind == RestrictedKind.Kids -> stringResource(R.string.kids_kind_kids)
+                    else -> stringResource(R.string.kids_kind_elders)
+                },
+                Glyph.ChevronRight,
+                onKids,
+            )
+        }
+    }
+}
+
+@Composable
+private fun AboutSettings(
+    homeStatus: HomeStatus,
+    onUpdate: () -> Unit,
+    scroll: ScrollState,
+    scope: CoroutineScope,
+) {
+    // About Aerial, last (issue #1606): Control Center shows only a new version.
+    Group(stringResource(R.string.cc_about_version, Updates.current) + " · " + BuildConfig.FLAVOR) { note ->
+        val latest = Updates.available
+        SettingRow(R.string.cc_about_update, null, note, first = true) {
+            // Now the last row that takes focus: bring the note under it into view too.
+            Box(Modifier.onFocusChanged { if (it.hasFocus) scope.launch { scroll.animateScrollTo(scroll.maxValue) } }) {
+                ActionChip(
+                    latest?.let { stringResource(R.string.cc_update_to, it) } ?: stringResource(R.string.cc_about_latest),
+                    Glyph.ChevronRight,
+                    // Nothing newer known: look again now.
+                    onClick = { if (latest != null) onUpdate() else Updates.checkIfStale(force = true) },
+                )
+            }
+        }
+        val (dot, label) = when (homeStatus) {
+            HomeStatus.Default -> Palette.Green to R.string.cc_home_default
+            HomeStatus.Guarded -> Palette.Green to R.string.cc_home_guarded
+            HomeStatus.NotDefault -> Palette.Orange to R.string.cc_home_not_default
+        }
+        // Not a control: shown as a row of the group, without focus.
+        Box(Modifier.padding(start = 18.dp).fillMaxWidth().height(1.dp).background(Palette.Hairline))
+        Row(Modifier.fillMaxWidth().height(58.dp).padding(start = 18.dp, end = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+            BasicText(stringResource(label), style = Type.Body, modifier = Modifier.weight(1f), maxLines = 1)
+            Box(Modifier.size(10.dp).clip(CircleShape).background(dot))
+        }
+    }
+}
+
+@Composable
+private fun PhoneSettings(url: String?, qr: ImageBitmap?) {
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        PhoneCard(url, qr)
+    }
+}
+
+private val LocalRailFocus = staticCompositionLocalOf<FocusRequester?> { null }
+
+private enum class SettingsPage(val title: Int) {
+    Wallpaper(R.string.wp_wallpaper),
+    Home(R.string.st_home_layout),
+    Screensaver(R.string.wp_screensaver),
+    Weather(R.string.wp_weather),
+    Parents(R.string.st_parents),
+    About(R.string.cc_about),
+    Phone(R.string.st_phone),
+}
+
+@Composable
+private fun SettingsRail(page: SettingsPage, onSelect: (SettingsPage) -> Unit, selectedFocus: FocusRequester) {
+    val categories = listOf(
+        SettingsPage.Wallpaper, SettingsPage.Home, SettingsPage.Screensaver,
+        SettingsPage.Weather, SettingsPage.Parents, SettingsPage.About,
+    )
+    Column(Modifier.width(230.dp).fillMaxHeight()) {
+        BasicText(stringResource(R.string.wp_title), style = Type.LargeTitle)
+        Spacer(Modifier.height(12.dp))
+        categories.forEachIndexed { index, item ->
+            RailItem(item.title, page == item, if (page == item) selectedFocus else null, upCancel = index == 0) { onSelect(item) }
+            Spacer(Modifier.height(2.dp))
+        }
+        Spacer(Modifier.weight(1f))
+        RailItem(
+            R.string.st_phone, page == SettingsPage.Phone,
+            if (page == SettingsPage.Phone) selectedFocus else null, downCancel = true,
+        ) { onSelect(SettingsPage.Phone) }
+    }
+}
+
+@Composable
+private fun RailItem(
+    label: Int,
+    selected: Boolean,
+    focusRequester: FocusRequester?,
+    upCancel: Boolean = false,
+    downCancel: Boolean = false,
+    onClick: () -> Unit,
+) {
+    Pressable(
+        onClick = onClick, focusRequester = focusRequester, focusedScale = 1.0f,
+        modifier = Modifier.fillMaxWidth().focusProperties {
+            if (upCancel) up = FocusRequester.Cancel
+            if (downCancel) down = FocusRequester.Cancel
+        },
+    ) { state ->
+        val bg by animateColorAsState(
+            when {
+                state.focused -> Palette.Focus
+                selected -> Palette.FillStrong
+                else -> Color.Transparent
+            },
+            tween(140, easing = Motion.EaseOut), label = "rail-bg",
+        )
+        val fg = if (state.focused) Palette.OnFocus else Palette.Label
+        Row(
+            Modifier.fillMaxWidth().height(36.dp).clip(RoundedCornerShape(9.dp)).drawBehind { drawRect(bg) }.padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BasicText(stringResource(label), style = Type.Body.copy(color = fg), maxLines = 1, modifier = Modifier.weight(1f))
+            if (selected) GlyphIcon(Glyph.Check, fg, 14.dp)
+        }
+    }
+}
+
 /**
  * Every wallpaper in one row, in the order most people want them: the moving aerial, Bing's photo
  * of the day, the owner's own photos, then a few of the built-in pictures and "Follow App". Past
@@ -486,15 +606,9 @@ fun WallpaperSheet(
  * choice. The focused card's note is under the row, as under a group of settings.
  */
 @Composable
-private fun WallpaperRows(takeFocus: Boolean) {
+private fun WallpaperRows() {
     val items = Wallpapers.items
     val selected = Wallpapers.selectedId
-    val first = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        if (!takeFocus) return@LaunchedEffect
-        withFrameNanos { }
-        runCatching { first.requestFocus() }
-    }
     val dailyTitle = stringResource(R.string.wp_daily_latest)
     val rotateTitle = stringResource(R.string.wp_photos_rotate)
     val videosTitle = stringResource(R.string.wp_videos_rotate)
@@ -534,7 +648,7 @@ private fun WallpaperRows(takeFocus: Boolean) {
     ) {
         items(list, key = { it.id }) { wp ->
             val hint = wallpaperNote(wp)
-            WallpaperCard(wp, if (wp === list.first()) first else null, onFocused = { note = hint })
+            WallpaperCard(wp, null, onFocused = { note = hint })
         }
     }
     Box(Modifier.height(42.dp).padding(start = 4.dp, top = 8.dp)) {
@@ -778,10 +892,11 @@ private fun Chip(
     rowEnd: Boolean = false,
     onClick: () -> Unit,
 ) {
+    val rail = LocalRailFocus.current
     Pressable(
         onClick = onClick, focusedScale = 1.06f,
         modifier = Modifier.focusProperties {
-            if (rowStart) left = FocusRequester.Cancel
+            if (rowStart) left = rail ?: FocusRequester.Cancel
             if (rowEnd) right = FocusRequester.Cancel
         },
     ) { state ->
@@ -809,10 +924,11 @@ private fun Chip(
 /** A pill that does something rather than choosing a value: white when focused, a glyph after its label. */
 @Composable
 private fun ActionChip(label: String, glyph: Glyph, onClick: () -> Unit, focusRequester: FocusRequester? = null) {
+    val rail = LocalRailFocus.current
     Pressable(
         onClick = onClick, focusRequester = focusRequester, focusedScale = 1.06f,
         modifier = Modifier.focusProperties {
-            left = FocusRequester.Cancel
+            left = rail ?: FocusRequester.Cancel
             right = FocusRequester.Cancel
         },
     ) { state ->

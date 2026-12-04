@@ -102,6 +102,8 @@
     <string name="ss_photos">照片</string>
     <string name="ss_clock">时钟</string>
     <string name="wp_phone_title">用手机或电脑设置</string>
+    <string name="st_phone">用手机设置</string>
+    <string name="st_parents">家长控制</string>
     <string name="wp_phone_body">扫码，或在电脑浏览器打开下面的地址，可以发照片和视频、更换 App 图标、设置天气城市。需要和电视连接同一网络。</string>
     <string name="wp_phone_offline">电视联网后即可用手机或电脑设置。</string>
     <string name="ss_start">立即开始</string>
