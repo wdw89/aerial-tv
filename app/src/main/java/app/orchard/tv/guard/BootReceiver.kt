@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
 import app.orchard.tv.MainActivity
+import app.orchard.tv.camera.CameraAlertService
+import app.orchard.tv.settings.AerialSettings
 import app.orchard.tv.system.DiagLog
 import kotlin.concurrent.thread
 
@@ -62,5 +64,9 @@ class BootReceiver : BroadcastReceiver() {
         runCatching {
             context.startActivity(MainActivity.bringBackIntent(context))
         }
+        // After BOOT_COMPLETED the credential-protected store is readable. Starting the alert
+        // service here lets a baby-cry event arrive before anyone opens Aerial.
+        AerialSettings.init(context)
+        CameraAlertService.start(context)
     }
 }

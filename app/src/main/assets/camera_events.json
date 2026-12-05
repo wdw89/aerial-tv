@@ -1,0 +1,18 @@
+{
+  "models": {
+    "chuangmi.camera.81ac1": {
+      "events": [
+        {"siid": 8, "eiid": 7, "kind": "baby_cry"},
+        {"siid": 8, "eiid": 10, "kind": "motion"},
+        {"siid": 8, "eiid": 2, "kind": "person"},
+        {"siid": 8, "eiid": 11, "kind": "loud"},
+        {"siid": 8, "eiid": 6, "kind": "pet"}
+      ]
+    },
+    "chuangmi.camera.081ae2": {
+      "events": [
+        {"siid": 8, "eiid": 1, "kind": "baby_cry"}
+      ]
+    }
+  }
+}

@@ -26,6 +26,17 @@ android {
         val diag = project.hasProperty("diag")
         buildConfigField("boolean", "DIAG", diag.toString())
         if (diag) versionNameSuffix = "-diag"
+        manifestPlaceholders["appLabel"] = "@string/app_name"
+        // The camera wall is only reachable from Aerial in release; a debug build exports it so
+        // adb can open it directly on a TV whose launcher is busy with something else.
+        manifestPlaceholders["cameraExported"] = "false"
+        // Side-by-side test build (e.g. app.orchard.tv.probe) so a debug APK does not replace the
+        // owner's Aerial. Build with -Pprobe.
+        if (project.hasProperty("probe")) {
+            applicationIdSuffix = ".probe"
+            versionNameSuffix = "-probe"
+            manifestPlaceholders["appLabel"] = "@string/app_name_probe"
+        }
     }
 
     // A call newer than minSdk fails the release build (lintVital runs with assembleRelease):
@@ -40,10 +51,41 @@ android {
     // build takes over Home through its accessibility service instead.
     flavorDimensions += "home"
     productFlavors {
-        create("standard") { dimension = "home" }
+        create("standard") {
+            dimension = "home"
+            buildConfigField("boolean", "CAMERA_BUILD", "false")
+        }
         create("guard") {
             dimension = "home"
             versionNameSuffix = "-guard"
+            buildConfigField("boolean", "CAMERA_BUILD", "false")
+        }
+        // The camera engine (Go bridge, MQTT and the overlay) is only in these two flavors: the
+        // launcher builds stay Android 5+ and keep the APK small. The feature itself is still off
+        // until the owner turns it on and Android 8+ (CameraAlerts).
+        create("standardCamera") {
+            dimension = "home"
+            versionNameSuffix = "-camera"
+            minSdk = 26
+            buildConfigField("boolean", "CAMERA_BUILD", "true")
+        }
+        create("guardCamera") {
+            dimension = "home"
+            versionNameSuffix = "-guard-camera"
+            minSdk = 26
+            buildConfigField("boolean", "CAMERA_BUILD", "true")
+        }
+    }
+
+    // Per-ABI camera APKs (arm64, 32-bit ARM and the x86_64 emulator) keep the Go library from
+    // tripling the download. Launcher tasks keep their single APK: no native code is packaged.
+    val cameraTask = gradle.startParameter.taskNames.any { it.contains("camera", ignoreCase = true) }
+    splits {
+        abi {
+            isEnable = cameraTask
+            reset()
+            include("arm64-v8a", "armeabi-v7a", "x86_64")
+            isUniversalApk = false
         }
     }
 
@@ -64,6 +106,9 @@ android {
     }
 
     buildTypes {
+        debug {
+            manifestPlaceholders["cameraExported"] = "true"
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
@@ -87,6 +132,14 @@ android {
     }
     packaging {
         resources.excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "DebugProbesKt.bin", "kotlin-tooling-metadata.json")
+    }
+    sourceSets {
+        // Camera-only Kotlin lives outside main so the launcher flavors never compile or package
+        // it, and the Go AAR is not needed to build Aerial without the camera.
+        getByName("standardCamera").java.srcDir("src/cameraFeature/java")
+        getByName("guardCamera").java.srcDir("src/cameraFeature/java")
+        getByName("standardCamera").kotlin.srcDir("src/cameraFeature/java")
+        getByName("guardCamera").kotlin.srcDir("src/cameraFeature/java")
     }
 }
 
@@ -118,6 +171,15 @@ dependencies {
     // Phone setup page (a tiny LAN web server) and the QR code that opens it.
     implementation("org.nanohttpd:nanohttpd:2.3.1")
     implementation("com.google.zxing:core:3.5.3")
+
+    // Xiaomi camera alerts, camera flavors only (see productFlavors): the Go bridge stays out of
+    // the launcher APK. The MQTT client is compiled in every flavor (the service class is shared)
+    // but only packaged in the camera flavors.
+    compileOnly("org.eclipse.paho:org.eclipse.paho.mqttv5.client:1.2.5")
+    "standardCameraImplementation"(files("libs/mxiangbridge.aar"))
+    "guardCameraImplementation"(files("libs/mxiangbridge.aar"))
+    "standardCameraImplementation"("org.eclipse.paho:org.eclipse.paho.mqttv5.client:1.2.5")
+    "guardCameraImplementation"("org.eclipse.paho:org.eclipse.paho.mqttv5.client:1.2.5")
 }
 
 /**
@@ -170,7 +232,7 @@ androidComponents {
             dependsOn("compile${name}ArtProfile")
             dmDir.set(layout.buildDirectory.dir("intermediates/dex_metadata_directory/${variant.name}/compile${name}ArtProfile"))
             packageName.set(variant.applicationId)
-            versionCode.set(variant.outputs.single().versionCode.map { it ?: 0 })
+            versionCode.set(variant.outputs.first().versionCode.map { it ?: 0 })
         }
         variant.sources.assets?.addGeneratedSourceDirectory(task, DexMetadataAssets::outputDir)
     }

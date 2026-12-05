@@ -15,5 +15,8 @@ site/tools/
 site/install.sh
 site/icons/
 
+# Built from camera/bridge by camera/build-bridge.sh (like the reference viewer's AAR).
+app/libs/mxiangbridge.aar
+
 # Wrangler state and the account cache (account id, e-mail).
 .wrangler/

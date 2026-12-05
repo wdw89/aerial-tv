@@ -2,12 +2,19 @@
 
 写给接手 Aerial 的人或 AI。先读这份，再读 [ARCHITECTURE.md](ARCHITECTURE.md) 和 [devices/](devices/)。
 
+## 摄像头提醒（2026-11-29，进行中）
+
+- 新增 `standardCamera`/`guardCamera` flavor（minSdk 26）和 `camera/` 下的 Go bridge；普通 `standard`/`guard` 不打包 AAR/Paho，仍 3.1 MB 左右，摄像头 ABI 包 16.5–17.4 MB。
+- 已完成并验证：OAuth/米家会话存储（Keystore）、MQTT 连接和 C700 事件（`19/1` 每分钟、真实 `8/10`）、事件目录/策略单测、手机页状态和设置、TV 设置、Aerial 右上角相机快捷图标（不占 Home 磁贴）打开多画面网格（默认摄像头直接打开，Back 回网格，单独 task 出现在最近任务）、PIP 事件标题/操作副标题/右上右下/小中大、弹窗在模拟器上覆盖桌面和普通 App、OK/Back/超时、重启后服务恢复、Aerial 引擎在索尼 BRAVIA VH21 上解出 C700 1920×1080 H.265 首帧。网格现已改为 2×2/3 列 16:9 卡片墙（TextureView + 圆角遮罩、在线/离线圆点、空位提示），同一时间只播上一次全屏打开的那台（没有则第一台可用摄像头），其余显示「按 OK 查看」，避免和其他播放器抢解码器；门铃不唤醒直接显示「离线」。全屏播放器无顶部黑条，相机名/实时分辨率/云台提示在右上角，返回键在左下角，底部声音/画质/云台按钮自动隐藏；从弹窗按 OK 进入的是同一个播放器，且用 `NEW_TASK|MULTIPLE_TASK` 单独开 task，返回回到下面的 App；从网格进入的播放器留在 camera task，返回回网格。4C 3.5K 已按 MIoT `ptz-camera` 加入电机模型，和 C700 一样走 CS2 四向 `ptz.step`（实际转动待真机确认）。索尼上调试包名为 `app.orchard.tv.probe`，桌面名「Aerial 摄像头」，不覆盖户主的 `app.orchard.tv` 2.21。
+- 模拟器没有米家账号/摄像头局域网时，debug 包可用 `am start -n <pkg>/app.orchard.tv.camera.engine.CameraHomeActivity --ez fake true` 打开三台假数据的网格；播放器用 `CameraStreamActivity --ez fake true`。release 忽略 fake，且不导出这两个 Activity。
+- 未验证/待做：首次 OAuth 授权码和米家密码/验证码登录（需要户主在手机页操作）、模拟器到摄像头局域网（QEMU NAT 不通）、真实哭声端到端、儿童/长辈/权限弹窗矩阵、24 小时浸泡、目标电视（小米/TCL）上的悬浮窗焦点。详细步骤见 [camera-alerts.md](camera-alerts.md)。
+
 ## 系统屏保归属（2026-12-02，未发布）
 
 - 守护改为显式 opt-in：`GuardSetup.ensureEnabled` 只在 `guard_wanted` 为真时启用；`install.sh` 只在 Home 未落到 Aerial 的分支打开通知监听 / Sync 复活，并广播 `--ez guard true`。升级一次性迁移：无障碍列表里已有 Aerial 服务则保持启用。`keepScreensaver` 只认 `aerial_claims_saver`，`own_screensaver` 不再单独触发写回。
 - 屏保拥有者与内容拆开：删除 `ScreensaverMode.System`；旧值 `system` / `follow` / `wallpaper` 迁移为 `aerial`；设置页新增只读的「电视屏保」行，点击打开 `ACTION_DREAM_SETTINGS`。索尼 BRAVIA VH21 上确认了这个 intent 解析并打开 `com.android.tv.settings/.device.display.daydream.DaydreamActivity`；App 内这一行的界面没有在索尼上验证。有系统屏保页面时不再显示开始时间，Aerial 不在系统屏保时内容置灰；`systemOwnsTiming`（Aerial 是系统屏保 + 有计时 + dream 未失败）为真时不再自家计时、不再保持亮屏。
 - 验证：`testStandardDebugUnitTest` / `testGuardDebugUnitTest` 全过；`assembleStandardRelease` / `assembleGuardRelease` 通过；`tools/test_install.py` 12 项通过。安卓 16 的 Android TV 模拟器（sdk_google_atv64）上没有 `ACTION_DREAM_SETTINGS` 页面：设置页不显示拥有者行，仍显示开始时间，符合无系统屏保页面的分支；同一个模拟器上启动 Aerial 后无障碍列表仍为空、`WRITE_SECURE_SETTINGS` 未授予。
-- **未验证**：索尼真机上的新 UI（正式包需要 `local/` 里的签名密钥，当前工作区没有；probe 包被摄像头分支的构建占用，装上去的是 `2.21-probe-camera`，不含这次改动）；小米上的守护回归。
+- **未验证**：索尼真机上的新 UI（正式包需要 `local/` 里的签名密钥，当前工作区没有；probe 包被摄像头分支的构建占用，装上去的是 `2.21-probe-camera`；合并后包含这次屏保改动，但仍未在索尼上验证）；小米上的守护回归。
 - 测试时改过：索尼上把 Aerial 屏保类型在 `system` 与 `aerial` 之间切换过一次，已改回 `aerial`；系统屏保仍是 `app.orchard.tv/...AerialDream`。`-Pprobe` 覆盖过索尼上的测试包，随后摄像头分支又装回了它自己的 `2.21-probe-camera`；模拟器上的 `app.orchard.tv` 从 `2.21-camera` 更新成了这次的标准包。
 
 ## 现状（2026-11-27）

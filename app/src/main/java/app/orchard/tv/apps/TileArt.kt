@@ -232,6 +232,9 @@ object TileArtFactory {
      */
     fun forSystem(kind: SystemTile): TileArt = glyphTile(kind.top, kind.bottom, kind.glyph)
 
+    /** A Mi Home camera on Home: the same white-camera tile for every camera, named underneath. */
+    fun forCamera(): TileArt = glyphTile(0xFF5E5CE6.toInt(), 0xFF3634A3.toInt(), Glyph.Camera)
+
     /** One of Aerial's own glyphs in white over [top] to [bottom]; also for [TileRecipe.glyph]. */
     fun glyphTile(top: Int, bottom: Int, glyph: Glyph): TileArt {
         val back = colorTile(top, bottom)

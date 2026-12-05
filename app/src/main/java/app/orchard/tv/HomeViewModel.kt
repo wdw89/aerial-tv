@@ -25,6 +25,8 @@ import app.orchard.tv.apps.TileArt
 import app.orchard.tv.apps.TileArtFactory
 import app.orchard.tv.apps.folderEntry
 import app.orchard.tv.apps.sourceEntry
+import app.orchard.tv.apps.cameraEntry
+import app.orchard.tv.camera.CameraAlerts
 import app.orchard.tv.settings.AerialSettings
 import app.orchard.tv.settings.Restricted
 import app.orchard.tv.system.XgimiBoost
@@ -94,6 +96,8 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
 
     var apps by mutableStateOf<List<AppEntry>>(emptyList()); private set
     var hiddenApps by mutableStateOf<List<AppEntry>>(emptyList()); private set
+    /** The top-right Cameras shortcut; not part of the Home grid. */
+    var cameraApp by mutableStateOf<AppEntry?>(null); private set
 
     /**
      * Every tile Kids and Elders mode can show, in the owner's Home order: Home's apps with each
@@ -375,8 +379,10 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun arrange() {
-        // Pinned TV inputs share the grid, order and hiding with the apps.
+        // Pinned TV inputs share the grid, order and hiding with the apps. Cameras are a top-right
+        // shortcut instead of a tile: the screen is an Aerial activity, not an installed launcher app.
         val pinned = shownSources.filter { it.id in AerialSettings.pinnedSources }.map { sourceEntry(context, it) }
+        cameraApp = if (CameraAlerts.supported()) cameraEntry(context.getString(R.string.cam_app_name)) else null
         AppCatalog.pinnedSources = pinned
         AppCatalog.sources = shownSources
         // The inputs Android itself lists can play behind Home through a TvView; the ones Aerial
@@ -398,12 +404,15 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         kidsCandidates = if (!kids) emptyList() else {
             val unpinned = shownSources.filter { it.id !in AerialSettings.pinnedSources }.map { sourceEntry(context, it) }
             arrangement.home.flatMap { e -> e.folder?.let { arrangement.folders[it.id].orEmpty() } ?: listOf(e) } +
-                arrangement.hidden + unpinned
+                arrangement.hidden + unpinned + listOfNotNull(cameraApp)
         }
         AppCatalog.kidsCandidates = kidsCandidates
         if (kids) noteKidsPackages()
         apps = when {
-            Restricted.active -> Restricted.allowed.mapNotNull { key -> kidsCandidates.firstOrNull { it.key == key } }
+            Restricted.active -> Restricted.allowed
+                .mapNotNull { key -> kidsCandidates.firstOrNull { it.key == key } }
+                // Cameras are a top-right shortcut in Kids/Elders mode too, not a grid tile.
+                .filter { it.key != cameraApp?.key }
             else -> AerialSettings.previewApps.takeIf { it > 0 }?.let { arrangement.home.take(it) } ?: arrangement.home
         }
         AppCatalog.home = arrangement.home
@@ -412,6 +421,11 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         AppCatalog.folders = arrangement.home.filter { it.folder != null }
         folderApps = arrangement.folders
         hiddenApps = arrangement.hidden
+    }
+
+    /** Rebuilds the grid after the phone page loaded or removed cameras. */
+    fun reloadCameras() {
+        arrange()
     }
 
     /** Each input intent's player package, by the intent's URI: resolving it is a PackageManager query. */

@@ -85,6 +85,10 @@ import androidx.compose.ui.unit.dp
 import app.orchard.tv.BuildConfig
 import app.orchard.tv.WallpaperFocus
 import app.orchard.tv.R
+import app.orchard.tv.camera.CameraAlertConfig
+import app.orchard.tv.camera.CameraAlertPrefs
+import app.orchard.tv.camera.CameraAlerts
+import app.orchard.tv.camera.CameraEventKind
 import app.orchard.tv.system.HomeStatus
 import app.orchard.tv.update.Updates
 import app.orchard.tv.guard.HomeGuardService
@@ -237,6 +241,7 @@ fun WallpaperSheet(
                     when (page) {
                         SettingsPage.Wallpaper -> WallpaperSettings()
                         SettingsPage.Home -> HomeSettings(hiddenCount, hiddenAppsFocus, onHiddenApps, onHomeLock)
+                        SettingsPage.Cameras -> CamerasSettings()
                         SettingsPage.Screensaver -> ScreensaverSettings(onStartScreensaver)
                         SettingsPage.Weather -> WeatherSettings()
                         SettingsPage.Parents -> ParentsSettings(onPin, onKids)
@@ -510,6 +515,80 @@ private fun WeatherSettings() {
 }
 
 @Composable
+private fun CamerasSettings() {
+    val context = LocalContext.current
+    Group { note ->
+        Choices(
+            R.string.cam_enable, stringResource(R.string.cam_enable_hint), note,
+            listOf(false to R.string.st_off, true to R.string.st_on),
+            AerialSettings.cameraAlerts, AerialSettings::chooseCameraAlerts, first = true,
+        )
+        if (AerialSettings.cameraAlerts) {
+            EventChoice(R.string.cam_event_baby_cry, CameraEventKind.BabyCry, note)
+            EventChoice(R.string.cam_event_person, CameraEventKind.Person, note)
+            EventChoice(R.string.cam_event_motion, CameraEventKind.Motion, note)
+            EventChoice(R.string.cam_event_loud, CameraEventKind.LoudSound, note)
+            EventChoice(R.string.cam_event_pet, CameraEventKind.Pet, note)
+            Choices(
+                R.string.cam_popup_duration, null, note,
+                listOf(10, 15, 25, 40).map { it to stringResource(R.string.cam_seconds, it) },
+                CameraAlertPrefs.popupSeconds, { CameraAlertPrefs.setPopupSeconds(context, it) },
+            )
+            Choices(
+                R.string.cam_size, null, note,
+                listOf(
+                    "small" to R.string.cam_size_small,
+                    "medium" to R.string.cam_size_medium,
+                    "large" to R.string.cam_size_large,
+                ),
+                CameraAlertPrefs.popupSize, { CameraAlertPrefs.setPopupSize(context, it) },
+            )
+            val cameras = remember(CameraAlertConfig.version) { CameraAlertConfig.cameras(context) }
+            if (cameras.isNotEmpty()) Choices(
+                R.string.cam_default_camera, null, note,
+                listOf("" to R.string.cam_default_none) + cameras.map { it.did to it.name },
+                CameraAlertPrefs.defaultCamera, { CameraAlertPrefs.setDefaultCamera(context, it) },
+            )
+            Choices(
+                R.string.cam_corner, null, note,
+                listOf(
+                    "bottom_end" to R.string.cam_corner_bottom_end,
+                    "bottom_start" to R.string.cam_corner_bottom_start,
+                    "top_end" to R.string.cam_corner_top_end,
+                    "top_start" to R.string.cam_corner_top_start,
+                ),
+                CameraAlertPrefs.corner, { CameraAlertPrefs.setCorner(context, it) },
+            )
+            Choices(
+                R.string.cam_sound, null, note,
+                listOf(false to R.string.st_off, true to R.string.st_on),
+                CameraAlertPrefs.sound, { CameraAlertPrefs.setSound(context, it) },
+            )
+            Choices(
+                R.string.cam_cooldown, null, note,
+                listOf(30, 60, 120, 300).map { it to stringResource(R.string.cam_seconds, it) },
+                CameraAlertPrefs.cooldownSeconds, { CameraAlertPrefs.setCooldownSeconds(context, it) },
+            )
+        }
+    }
+}
+
+/** One event kind's switch; the kind set is the Compose state the service also reads. */
+@Composable
+private fun EventChoice(label: Int, kind: CameraEventKind, note: (String?) -> Unit) {
+    val context = LocalContext.current
+    Choices(
+        label, null, note,
+        listOf(false to R.string.st_off, true to R.string.st_on),
+        kind in CameraAlertPrefs.enabledKinds,
+        { on ->
+            val current = CameraAlertPrefs.enabledKinds
+            CameraAlertPrefs.setEnabledKinds(context, if (on) current + kind else current - kind)
+        },
+    )
+}
+
+@Composable
 private fun ParentsSettings(onPin: (Boolean) -> Unit, onKids: () -> Unit) {
     // One row says what it is; a title over it would only repeat it.
     Group(stringResource(R.string.st_pin_hint)) { note ->
@@ -579,6 +658,7 @@ private val LocalRailFocus = staticCompositionLocalOf<FocusRequester?> { null }
 private enum class SettingsPage(val title: Int) {
     Wallpaper(R.string.wp_wallpaper),
     Home(R.string.st_home_layout),
+    Cameras(R.string.cam_title),
     Screensaver(R.string.wp_screensaver),
     Weather(R.string.wp_weather),
     Parents(R.string.st_parents),
@@ -588,10 +668,15 @@ private enum class SettingsPage(val title: Int) {
 
 @Composable
 private fun SettingsRail(page: SettingsPage, onSelect: (SettingsPage) -> Unit, selectedFocus: FocusRequester) {
-    val categories = listOf(
-        SettingsPage.Wallpaper, SettingsPage.Home, SettingsPage.Screensaver,
-        SettingsPage.Weather, SettingsPage.Parents, SettingsPage.About,
-    )
+    val categories = buildList {
+        add(SettingsPage.Wallpaper)
+        add(SettingsPage.Home)
+        if (CameraAlerts.supported()) add(SettingsPage.Cameras)
+        add(SettingsPage.Screensaver)
+        add(SettingsPage.Weather)
+        add(SettingsPage.Parents)
+        add(SettingsPage.About)
+    }
     Column(Modifier.width(230.dp).fillMaxHeight()) {
         BasicText(stringResource(R.string.wp_title), style = Type.LargeTitle)
         Spacer(Modifier.height(12.dp))

@@ -72,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import app.orchard.tv.CcPage
 import app.orchard.tv.ControlCenterFocus
 import app.orchard.tv.apps.SourceLooks
+import app.orchard.tv.camera.CameraAlertConfig
 import app.orchard.tv.HomeViewModel
 import app.orchard.tv.Overlay
 import app.orchard.tv.WallpaperFocus
@@ -295,10 +296,14 @@ fun HomeScreen(
     val density = LocalDensity.current
     val now by rememberNow()
     val scope = rememberCoroutineScope()
+    // Cameras loaded or renamed on the phone page become tiles without a restart.
+    val cameraVersion = CameraAlertConfig.version
+    LaunchedEffect(cameraVersion) { vm.reloadCameras() }
 
     val requesters = remember { HashMap<String, FocusRequester>() }
     fun requester(key: String) = requesters.getOrPut(key) { FocusRequester() }
     val pillRequester = remember { FocusRequester() }
+    val cameraRequester = remember { FocusRequester() }
     val appContext = LocalContext.current
     val firmwareInputPanel = remember {
         SystemProbe.tclInputPanel(appContext) != null || SystemProbe.coocaaInputPanel(appContext) ||
@@ -904,11 +909,37 @@ fun HomeScreen(
                     saving = vm.screensaverVisible,
                 )
             }
+            val camera = vm.cameraApp
+            val showCamera = camera != null &&
+                (!Restricted.active || (camera.key in Restricted.allowed && Restricted.lock == null))
+            if (showCamera && camera != null) {
+                val rowEnd = minOf(apps.size, columns) - 1
+                CameraPill(
+                    label = camera.label,
+                    focusRequester = cameraRequester,
+                    enabled = gridEnabled && moving == null,
+                    onClick = { onLaunch(camera, null) },
+                    onFocused = { gained ->
+                        // The window's first focus goes to the top-most control; Home starts in the grid.
+                        if (gained && focusedKey == null && apps.isNotEmpty()) focusApp(0)
+                    },
+                    modifier = Modifier
+                        .diagLayer("camera")
+                        .focusProperties {
+                            val key = focusedKey
+                            val onTopRow = key != null && apps.indexOfFirst { it.key == key } in 0..rowEnd
+                            if (onTopRow && key != null) down = requester(key) else if (apps.isNotEmpty()) down = requester(apps[0].key)
+                            if (rowEnd >= 0) left = requester(apps[rowEnd].key)
+                            right = pillRequester
+                        },
+                )
+            }
             StatusPill(
                 now = now,
                 network = vm.network,
                 showTime = if (dragged) pastShelf else inGrid,
                 enabled = gridEnabled && moving == null,
+                leadingDp = if (showCamera) 6 else 14,
                 focusRequester = pillRequester,
                 modifier = Modifier
                     .diagLayer("pill")
@@ -920,9 +951,12 @@ fun HomeScreen(
                         val key = focusedKey
                         val rowEnd = minOf(apps.size, columns) - 1
                         if (key != null && apps.indexOfFirst { it.key == key } in 0..rowEnd) {
-                            down = requester(key); left = requester(key); right = requester(key)
+                            down = requester(key)
+                            left = if (showCamera) cameraRequester else requester(key)
+                            right = requester(key)
                         } else if (rowEnd >= 0) {
-                            left = requester(apps[rowEnd].key); right = requester(apps[0].key)
+                            left = if (showCamera) cameraRequester else requester(apps[rowEnd].key)
+                            right = requester(apps[0].key)
                         }
                     }
                     .graphicsLayer {

@@ -76,8 +76,21 @@ site/update/                        电视升级页二维码打开的页面：�
 |---|---|---|
 | `standard` | 有（`src/standard/AndroidManifest.xml` 合并进去） | 能装桌面类 APK 的电视（小米、原生 Android TV 等） |
 | `guard` | 无 | 拒绝安装第三方桌面的固件（TCL 的 `LauncherStrategy`），只靠桌面守护接管 |
+| `standardCamera` | 有 | 和 `standard` 一样，另带小米摄像头引擎、MQTT 和弹出画面；minSdk 26 |
+| `guardCamera` | 无 | 和 `guard` 一样，另带小米摄像头引擎；minSdk 26 |
 
-两者代码完全相同，只差 manifest。
+两者代码完全相同，只差 manifest。摄像头版本多两个 flavor，`minSdk` 26，并带 `app/libs/mxiangbridge.aar`（由 `camera/build-bridge.sh` 生成）和 Paho MQTT；普通版本不打包它们。摄像头任务按 ABI 分包（`arm64-v8a`、`armeabi-v7a`、`x86_64`），普通版本仍是单个 APK。
+
+## 摄像头提醒（camera flavor）
+
+- 入口：Aerial 右上角的相机快捷图标（`CameraPill`，和网络/控制中心胶囊并排），打开多摄像头网格；不占 Home 磁贴。摄像头页是 Aerial 内部 Activity，Sony 长按 HOME 的已安装应用列表不会列出它（不需要、也不做 launcher alias）。设置入口：个性化 → 摄像头提醒（新两栏设置页的独立一页）；手机页「更多」→ 摄像头提醒。开关默认关，Android 8 以下不显示。
+- 事件：`CameraAlertService` 是 `specialUse` 前台服务，从 `MainActivity.startWork` 和 `BootReceiver` 启动；Paho v5 连接 `cn-ha.mqtt.io.mi.com:8883`，订阅 `device/<did>/up/event_occured/#`。
+- 授权：`MqttAuthStore` 保存 OAuth access/refresh token（Android Keystore AES-GCM）；`MiHomeAuthStore` 单独保存米家 `userId`/`passToken`。两者不能互换（1.3 探针：OAuth 调 `miss_get_vendor` 返回 404/401，米家 token 连 MQTT 被拒）。
+- 事件目录：`app/src/main/assets/camera_events.json`，C700 国内 `8/7` / 国际 `8/1`；未知事件只记日志，不猜成哭声。
+- 策略：`AlertPolicy` 管事件类型、每台摄像头、冷却、重复、息屏和儿童/长辈模式；事件类型在设置里独立开关，可勾一个或多个；弹窗始终单实例，后来的替换当前的。弹窗 `CameraPopupImpl` 是 `TYPE_APPLICATION_OVERLAY`，视频在上、事件标题和操作副标题在下，可设右上/右下和 小/中/大，超时/返回关闭并释放 `LiveStream`；按 OK 关闭小窗并用 `NEW_TASK|MULTIPLE_TASK` 打开和桌面入口同一个 `CameraStreamActivity` 全屏播放器；从弹窗进入时按返回回到下面的 App，从网格进入时按返回回到网格（播放器在网格的 task 里）。
+- 视频：`cameraFeature` 源集里的 `CameraHomeActivity`/`LiveStream`/`VideoDecoder`/`AudioOut` 走 mxiang 的 Go bridge；入口是 Aerial 右上角的相机快捷图标（`CameraPill`，和网络/控制中心胶囊并排），不再占 Home 磁贴；Sony 长按 HOME 的列表是已安装 launcher 应用，内部 Activity 不会出现，所以不做 launcher alias。网格用 16:9 的 `TextureView` 卡片（最多四台两列，更多三列），同一时间只播上一次全屏打开的那台（没打开过就播第一台可用的），其余显示「按 OK 查看」并在选中后才开流，避免和其他播放器抢解码器；4C 3.5K 用软件 HEVC，其 MIoT `ptz-camera` 为真，和 C700 一样走 CS2 四向 `ptz.step`；普通摄像头第一台用硬件，其余用软件；弹窗关闭即释放。电池门铃在网格里不唤醒、不连接，直接显示「离线 / 有人按门铃时上线」。全屏播放器无顶部黑条，相机名/实时分辨率/云台提示放在右上角（左上角留给相机自带时间），返回键放在左下角，底部声音/画质/云台按钮自动隐藏，失败显示重试卡片。
+- 手机页：`/api/camera/*`（state、oauth、mihome、settings、policy、cameras、test-event）；token 只在请求里出现，状态里不含 token。
+- 已知限制：摄像头局域网流在 QEMU NAT 的模拟器上不可达，真机验证用索尼 BRAVIA VH21；Settings 自己带 `HIDE_NON_SYSTEM_OVERLAY_WINDOWS`，系统设置页会挡住第三方悬浮窗（正常应用和桌面不受影响）。
 
 ## 首页
 

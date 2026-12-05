@@ -876,6 +876,7 @@ fun StatusPill(
     showTime: Boolean,
     enabled: Boolean,
     focusRequester: FocusRequester,
+    leadingDp: Int = 14,
     onFocused: (Boolean) -> Unit,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -899,7 +900,7 @@ fun StatusPill(
                 .clip(RoundedCornerShape(50))
                 .drawBehind { drawRect(bg) }
                 .height(34.dp)
-                .padding(horizontal = 14.dp),
+                .padding(start = leadingDp.dp, end = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -915,6 +916,42 @@ fun StatusPill(
                 BasicText(timeText(now), style = Type.Headline.copy(color = fg))
             }
             GlyphIcon(Glyph.Switches, fg, 17.dp)
+        }
+    }
+}
+
+/** The cameras shortcut in the top-right: a glyph in a pill, like the network / Control Center pill. */
+@Composable
+fun CameraPill(
+    label: String,
+    focusRequester: FocusRequester,
+    onClick: () -> Unit,
+    onFocused: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    Pressable(
+        onClick = onClick,
+        focusRequester = focusRequester,
+        focusedScale = 1.08f,
+        enabled = enabled,
+        label = label,
+        modifier = modifier,
+    ) { state ->
+        LaunchedEffect(state.focused) { onFocused(state.focused) }
+        val bg by animateColorAsState(
+            if (state.focused) Palette.Focus else Color.Transparent,
+            tween(160, easing = Motion.EaseOut), label = "camera-bg",
+        )
+        val fg = if (state.focused) Palette.OnFocus else Color.White.copy(alpha = 0.9f)
+        Box(
+            Modifier
+                .clip(RoundedCornerShape(50))
+                .drawBehind { drawRect(bg) }
+                .size(34.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            GlyphIcon(Glyph.Camera, fg, 18.dp)
         }
     }
 }

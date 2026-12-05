@@ -9,6 +9,7 @@ import androidx.core.content.edit
 import android.os.SystemClock
 import android.provider.Settings
 import app.orchard.tv.apps.IconLibrary
+import app.orchard.tv.camera.CameraAlertPrefs
 import app.orchard.tv.guard.GuardSetup
 import app.orchard.tv.system.DeviceClass
 import app.orchard.tv.wallpaper.AerialQuality
@@ -176,6 +177,13 @@ object AerialSettings {
     var showWeather by mutableStateOf(true); private set
 
     /**
+     * Xiaomi camera alerts: a small live view of a camera when it reports an event (camera/).
+     * Off by default, and not offered below Android 8 (see CameraAlerts.supported); nothing
+     * starts, connects or draws until it is turned on.
+     */
+    var cameraAlerts by mutableStateOf(false); private set
+
+    /**
      * The time over Aerial's aerial and photo screensavers (issue #240: TCL's firmware puts its own
      * clock over the system screensaver). The clock screensaver is the clock and keeps it.
      */
@@ -261,6 +269,7 @@ object AerialSettings {
         chosenAllNames = prefs.getBoolean("show_all_names", false)
         wallpaperAlwaysMoves = prefs.getBoolean("wallpaper_always_moves", false)
         showWeather = prefs.getBoolean("show_weather", true)
+        cameraAlerts = prefs.getBoolean("camera_alerts", false)
         screensaverClock = prefs.getBoolean("screensaver_clock", true)
         screensaverCaption = prefs.getBoolean("screensaver_caption", true)
         // Before 1.28 this was on or off; on meant whichever sounds Aerial played.
@@ -274,6 +283,7 @@ object AerialSettings {
         aerialQuality = AerialQuality.of(prefs.getString("aerial_quality", null))
         effects = Effects.of(prefs.getString("effects", null))
         lowEnd = DeviceClass.lowEnd(app)
+        CameraAlertPrefs.init(app)
     }
 
     fun chooseBootSource(id: String?) {
@@ -383,6 +393,11 @@ object AerialSettings {
     fun chooseShowWeather(on: Boolean) {
         showWeather = on
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putBoolean("show_weather", on) }
+    }
+
+    fun chooseCameraAlerts(on: Boolean) {
+        cameraAlerts = on
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putBoolean("camera_alerts", on) }
     }
 
     fun chooseScreensaverClock(on: Boolean) {

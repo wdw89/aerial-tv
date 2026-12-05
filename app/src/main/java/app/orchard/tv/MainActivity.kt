@@ -59,6 +59,7 @@ import app.orchard.tv.apps.SourceLooks
 import app.orchard.tv.apps.StandIn
 import app.orchard.tv.apps.TileArtFactory
 import app.orchard.tv.apps.rewritesLauncher
+import app.orchard.tv.camera.CameraAlertService
 import app.orchard.tv.guard.GuardSetup
 import app.orchard.tv.guard.HomeGuardService
 import app.orchard.tv.ui.home.FilmAfterInput
@@ -985,9 +986,12 @@ class MainActivity : ComponentActivity() {
     private fun startWork() {
         DiagLog.i("onStart")
         SelfCompile.onHomeStarted(this)
+        // Camera alerts (camera flavors only; a no-op with the flag off or below Android 8).
+        CameraAlertService.start(this)
         GuardSetup.ensureEnabled(this)
         idleHandler.postDelayed({ GuardSetup.rebindIfStalled(this) }, 5_000)
         vm.reloadIfPackagesChanged()
+        vm.reloadCameras()
         ContextCompat.registerReceiver(
             this, packageReceiver,
             IntentFilter().apply {

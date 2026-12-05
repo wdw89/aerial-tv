@@ -255,6 +255,10 @@ fun AppMenu(
                                     MenuRow(Glyph.Photo, stringResource(R.string.menu_reset_icon), { onResetIcon(shownApp.key) })
                                 }
                                 MenuRow(Glyph.EyeSlash, stringResource(R.string.menu_unpin_source), { onUnpin(shownApp.key) })
+                            } else if (shownApp.cameraApp) {
+                                // The built-in Cameras entry: no app info, uninstall or boot target;
+                                // hiding and moving work like any other tile.
+                                MenuRow(Glyph.EyeSlash, stringResource(R.string.menu_hide), { onHide(shownApp.key) })
                             } else {
                                 MenuRow(Glyph.EyeSlash, stringResource(R.string.menu_hide), { onHide(shownApp.key) })
                                 // A picture chosen on the phone page; changing it is done there.
@@ -264,12 +268,14 @@ fun AppMenu(
                                 if (shownApp.shortcut == null) MenuRow(Glyph.Info, stringResource(R.string.menu_info), { onInfo(shownApp.key) })
                             }
                             // What the TV starts on, for homes that switch it on to watch television.
-                            val boots = shownApp.source?.let { it.id == AerialSettings.bootSource } ?: (shownApp.key == AerialSettings.bootApp)
-                            MenuRow(
-                                if (boots) Glyph.Check else Glyph.Power,
-                                stringResource(if (boots) R.string.menu_boot_off else R.string.menu_boot_on),
-                                { onBootTarget(shownApp.key) },
-                            )
+                            if (!shownApp.cameraApp) {
+                                val boots = shownApp.source?.let { it.id == AerialSettings.bootSource } ?: (shownApp.key == AerialSettings.bootApp)
+                                MenuRow(
+                                    if (boots) Glyph.Check else Glyph.Power,
+                                    stringResource(if (boots) R.string.menu_boot_off else R.string.menu_boot_on),
+                                    { onBootTarget(shownApp.key) },
+                                )
+                            }
                             if (shownApp.removable) {
                                 MenuRow(Glyph.Trash, stringResource(R.string.menu_uninstall), { onUninstall(shownApp.key) }, destructive = true)
                             }
