@@ -183,8 +183,14 @@ class ConfigReceiver : BroadcastReceiver() {
         //                                 link, until Aerial restarts; issue #454)
         if (intent.hasExtra("adb_probe_port")) GuardSetup.adbProbePort = intent.getIntExtra("adb_probe_port", 5555)
         if (intent.hasExtra("guard_off_in_standby")) GuardSetup.setOffInStandby(context, intent.getBooleanExtra("guard_off_in_standby", false))
+        // ... --ez guard true|false   (Home Guard is wanted; false also takes it out of the list)
+        if (intent.hasExtra("guard")) {
+            val on = intent.getBooleanExtra("guard", false)
+            GuardSetup.setGuardWanted(context, on)
+            if (!on) GuardSetup.removeFromEnabledList(context)
+        }
         if (intent.hasExtra("own_screensaver")) GuardSetup.setOwnScreensaver(context, intent.getBooleanExtra("own_screensaver", false))
-        // aerial, photos, clock, videos or system.
+        // aerial, photos, clock, videos or sleep.
         intent.getStringExtra("screensaver")?.let { key ->
             Wallpapers.init(context)
             ScreensaverMode.entries.firstOrNull { it.key == key }?.let { Wallpapers.chooseScreensaver(it) }

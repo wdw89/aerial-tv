@@ -7,6 +7,7 @@ import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.util.Log
+import app.orchard.tv.BuildConfig
 import app.orchard.tv.R
 import app.orchard.tv.guard.HomeGuardService
 import app.orchard.tv.system.CoocaaHome
@@ -48,10 +49,17 @@ data class AppEntry(
     val folder: Folder? = null,
     /** Set for a place inside a firmware app (AppCatalog.shortcuts); [packageName] is then its key. */
     val shortcut: Intent? = null,
+    /** Set for the built-in Cameras entry; the tile opens the multi-camera screen. */
+    val cameraApp: Boolean = false,
 ) {
     val key: String get() = packageName
 
     fun launchIntent(): Intent {
+        if (cameraApp) {
+            return Intent()
+                .setClassName(BuildConfig.APPLICATION_ID, "app.orchard.tv.camera.engine.CameraHomeActivity")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        }
         val carried = source?.let { Intent(it.intent) } ?: shortcut?.let { Intent(it) }
         if (carried != null) return carried
         // TCL's AMS on MStar m7221 (75V2, Android 8) names Aerial, the current default home, as the
@@ -116,6 +124,19 @@ private data class SourceArt(val look: SourceLook?, val label: String, val devic
 private val sourceArt = HashMap<String, Pair<SourceArt, TileArt>>()
 
 const val SOURCE_KEY_PREFIX = "input:"
+const val CAMERA_KEY_PREFIX = "camera:"
+const val CAMERA_APP_KEY = CAMERA_KEY_PREFIX + "app"
+
+/** The one built-in Cameras entry on Home; its key never collides with a package name. */
+fun cameraEntry(label: String): AppEntry = AppEntry(
+    packageName = CAMERA_APP_KEY,
+    label = label,
+    component = ComponentName(BuildConfig.APPLICATION_ID, "app.orchard.tv.camera.engine.CameraHomeActivity"),
+    leanback = false,
+    removable = false,
+    art = TileArtFactory.forCamera(),
+    cameraApp = true,
+)
 
 /** A Home tile for [folder], with [art] made from the apps in it. */
 fun folderEntry(folder: Folder, art: TileArt): AppEntry = AppEntry(

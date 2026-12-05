@@ -17,6 +17,21 @@ import app.orchard.tv.apps.IconLibrary
 import app.orchard.tv.apps.SourceDevice
 import app.orchard.tv.apps.SourceLooks
 import app.orchard.tv.apps.TileArtFactory
+import app.orchard.tv.camera.CameraAlertConfig
+import app.orchard.tv.camera.CameraAlertHost
+import app.orchard.tv.camera.CameraAlertPrefs
+import app.orchard.tv.camera.CameraAlertService
+import app.orchard.tv.camera.CameraAlertStatus
+import app.orchard.tv.camera.CameraAlerts
+import app.orchard.tv.camera.CameraDevice
+import app.orchard.tv.camera.CameraEventCatalog
+import app.orchard.tv.camera.CameraEvent
+import app.orchard.tv.camera.CameraEventKind
+import app.orchard.tv.camera.MiHomeAuthStore
+import app.orchard.tv.camera.MiHomeLoginResult
+import app.orchard.tv.camera.MiHomeSession
+import app.orchard.tv.camera.MqttAuthStore
+import app.orchard.tv.camera.XiaomiOAuth
 import app.orchard.tv.settings.AerialSettings
 import app.orchard.tv.settings.KidsLock
 import app.orchard.tv.settings.Restricted
@@ -32,6 +47,7 @@ import app.orchard.tv.files.SaveResult
 import app.orchard.tv.settings.FocusStyle
 import app.orchard.tv.weather.Weather
 import androidx.core.graphics.createBitmap
+import app.orchard.tv.BuildConfig
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
@@ -52,10 +68,12 @@ import java.security.SecureRandom
  * send photos, give an app's tile a picture of one's own, and name the weather's city. Choosing
  * pictures or typing a place with a remote is slow; with a phone it is not.
  *
- * It listens on the local network while Aerial runs (see [listen]), and every address carries a
+ * It listens on the local network while Personalize is open (see [listen]), and every address carries a
  * random token shown only on the TV (the QR code and the address under it), so another device on
  * the network cannot use it by guessing. The token stays the same from one start to the next.
  */
+private val CAMERA_REGIONS = setOf("cn", "de", "i2", "ru", "sg", "us")
+
 class PhoneServer private constructor(private val context: Context, private val token: String) : NanoHTTPD(PORT) {
 
     override fun serve(session: IHTTPSession): Response {
@@ -93,6 +111,149 @@ class PhoneServer private constructor(private val context: Context, private val 
                     json(state().put("saved", can))
                 }
                 path == "/api/state" -> json(state())
+                path == "/api/camera/state" -> json(state())
+                session.method == Method.POST && path == "/api/camera/oauth/start" -> {
+                    val available = CameraAlerts.supported()
+                    val url = if (available) XiaomiOAuth.authUrl(MqttAuthStore.deviceId(context)) else ""
+                    json(state().put("url", url))
+                }
+                session.method == Method.POST && path == "/api/camera/oauth/code" -> {
+                    val f = form(session)
+                    val region = f["region"]?.takeIf { it in CAMERA_REGIONS } ?: "cn"
+                    val result = runCatching { XiaomiOAuth.exchange(context, f["code"].orEmpty(), region) }
+                    json(
+                        state().put("saved", result.isSuccess)
+                            .put("error", result.exceptionOrNull()?.message ?: ""),
+                    )
+                }
+                session.method == Method.POST && path == "/api/camera/oauth/refresh" -> {
+                    val force = form(session)["force"] == "1"
+                    val result = runCatching { XiaomiOAuth.refreshIfNeeded(context, force) }
+                    json(
+                        state().put("saved", result.isSuccess)
+                            .put("error", result.exceptionOrNull()?.message ?: ""),
+                    )
+                }
+                session.method == Method.POST && path == "/api/camera/oauth/clear" -> {
+                    MqttAuthStore.clear(context)
+                    CameraAlertService.stop(context)
+                    json(state().put("saved", true))
+                }
+                // Debug builds only: seed a refresh token so the refresh and rejected-refresh
+                // states can be tested without asking the owner to authorize on a phone again.
+                BuildConfig.DEBUG && session.method == Method.POST && path == "/api/camera/test-event" -> {
+                    val f = form(session)
+                    val did = f["did"].orEmpty().ifEmpty { CameraAlertConfig.cameras(context).firstOrNull()?.did.orEmpty() }
+                    val siid = f["siid"]?.toIntOrNull() ?: 8
+                    val eiid = f["eiid"]?.toIntOrNull() ?: 7
+                    val camera = CameraAlertConfig.cameras(context).firstOrNull { it.did == did }
+                    val kind = camera?.model?.takeIf { it.isNotEmpty() }?.let {
+                        CameraEventCatalog.load(context).kind(it, siid, eiid)
+                    }
+                    val event = CameraEvent(did, siid, eiid, "[]", kind = kind)
+                    val sent = CameraAlertService.inject(event)
+                    json(state().put("saved", sent))
+                }
+                BuildConfig.DEBUG && session.method == Method.POST && path == "/api/camera/test-popup" -> {
+                    json(state().put("saved", CameraAlertHost.showFake(context)))
+                }
+                BuildConfig.DEBUG && session.method == Method.POST && path == "/api/camera/oauth/import" -> {
+                    val f = form(session)
+                    val region = f["region"]?.takeIf { it in CAMERA_REGIONS } ?: "cn"
+                    // A real access token can be seeded too, for the MQTT tests before a fresh
+                    // authorization is available; the token never leaves this debug route.
+                    val access = f["access_token"]?.takeIf { it.isNotEmpty() } ?: "expired-access-token"
+                    val expires = f["expires_in"]?.toLongOrNull() ?: 60L
+                    MqttAuthStore.save(context, region, access, f["refresh_token"].orEmpty(), expires)
+                    json(state().put("saved", true))
+                }
+                session.method == Method.POST && path == "/api/camera/settings" -> {
+                    val on = form(session)["enabled"] == "1"
+                    onMain { AerialSettings.chooseCameraAlerts(on) }
+                    if (on) CameraAlertService.start(context) else CameraAlertService.stop(context)
+                    json(state().put("saved", true))
+                }
+                session.method == Method.POST && path == "/api/camera/mihome/login" -> {
+                    val f = form(session)
+                    val region = f["region"]?.takeIf { it in CAMERA_REGIONS } ?: "cn"
+                    val result = runCatching {
+                        MiHomeSession.begin(context, f["user"].orEmpty(), f["password"].orEmpty(), region)
+                    }.getOrElse { MiHomeLoginResult.Failure(it.message ?: "login failed") }
+                    json(state().put("mihomeResult", miHomeResult(result)))
+                }
+                session.method == Method.POST && path == "/api/camera/mihome/captcha" -> {
+                    val f = form(session)
+                    val region = f["region"]?.takeIf { it in CAMERA_REGIONS } ?: "cn"
+                    val result = runCatching { MiHomeSession.captcha(context, f["code"].orEmpty(), region) }
+                        .getOrElse { MiHomeLoginResult.Failure(it.message ?: "captcha failed") }
+                    json(state().put("mihomeResult", miHomeResult(result)))
+                }
+                session.method == Method.POST && path == "/api/camera/mihome/verify" -> {
+                    val f = form(session)
+                    val region = f["region"]?.takeIf { it in CAMERA_REGIONS } ?: "cn"
+                    val result = runCatching { MiHomeSession.verify(context, f["ticket"].orEmpty(), region) }
+                        .getOrElse { MiHomeLoginResult.Failure(it.message ?: "verification failed") }
+                    json(state().put("mihomeResult", miHomeResult(result)))
+                }
+                session.method == Method.POST && path == "/api/camera/mihome/restore" -> {
+                    val result = runCatching { MiHomeSession.restore(context) }
+                        .getOrElse { MiHomeLoginResult.Failure(it.message ?: "restore failed") }
+                    json(state().put("mihomeResult", miHomeResult(result)))
+                }
+                session.method == Method.POST && path == "/api/camera/mihome/devices" -> {
+                    val cameras = runCatching { MiHomeSession.devices(context) }.getOrDefault(emptyList())
+                    cameras.forEach { CameraAlertConfig.add(context, it) }
+                    CameraAlertService.reload(context)
+                    json(state().put("devices", org.json.JSONArray().apply {
+                        cameras.forEach { put(JSONObject().put("did", it.did).put("name", it.name).put("model", it.model)) }
+                    }))
+                }
+                session.method == Method.POST && path == "/api/camera/mihome/clear" -> {
+                    MiHomeSession.clear(context)
+                    json(state().put("saved", true))
+                }
+                BuildConfig.DEBUG && session.method == Method.POST && path == "/api/camera/mihome/import" -> {
+                    val f = form(session)
+                    val region = f["region"]?.takeIf { it in CAMERA_REGIONS } ?: "cn"
+                    MiHomeAuthStore.save(context, app.orchard.tv.camera.MiHomeAuth(f["user_id"].orEmpty(), region, f["token"].orEmpty()))
+                    json(state().put("saved", true))
+                }
+                session.method == Method.POST && path == "/api/camera/cameras" -> {
+                    val f = form(session)
+                    val did = f["did"].orEmpty().trim()
+                    if (f["remove"] == "1") {
+                        CameraAlertConfig.remove(context, did)
+                    } else if (did.isNotEmpty()) {
+                        CameraAlertConfig.add(
+                            context,
+                            CameraDevice(
+                                did,
+                                f["name"].orEmpty().trim(),
+                                f["model"].orEmpty().trim(),
+                                alerts = f["alerts"] != "0",
+                            ),
+                        )
+                    }
+                    CameraAlertService.reload(context)
+                    json(state().put("saved", did.isNotEmpty()))
+                }
+                session.method == Method.POST && path == "/api/camera/policy" -> {
+                    val f = form(session)
+                    f["kinds"]?.let { kinds ->
+                        CameraAlertPrefs.setEnabledKinds(
+                            context,
+                            kinds.split(",").mapNotNull { CameraEventKind.of(it.trim()) }.toSet(),
+                        )
+                    }
+                    f["cooldown"]?.toIntOrNull()?.let { CameraAlertPrefs.setCooldownSeconds(context, it) }
+                    f["popup"]?.toIntOrNull()?.let { CameraAlertPrefs.setPopupSeconds(context, it) }
+                    f["quality"]?.let { CameraAlertPrefs.setQuality(context, it) }
+                    f["sound"]?.let { CameraAlertPrefs.setSound(context, it == "1") }
+                    f["corner"]?.let { CameraAlertPrefs.setCorner(context, it) }
+                    f["size"]?.let { CameraAlertPrefs.setPopupSize(context, it) }
+                    f["defaultCamera"]?.let { CameraAlertPrefs.setDefaultCamera(context, it) }
+                    json(state().put("saved", true))
+                }
                 path == "/api/diagnostics" -> text(Response.Status.OK, Diagnostics.report(context))
                 path.startsWith("/thumb/") -> thumb(path.removePrefix("/thumb/"))
                 session.method == Method.POST && path == "/api/wallpaper" -> {
@@ -264,7 +425,6 @@ class PhoneServer private constructor(private val context: Context, private val 
             .put("rotatePhotos", Wallpapers.ROTATE_PHOTOS)
             .put("screensaver", Wallpapers.screensaver.key)
             .put("canSleep", HomeGuardService.canSleep)
-            .put("screensaverFollows", Wallpapers.screensaverFollows)
             .put("videos", JSONArray().apply {
                 ScreensaverVideos.all(context).forEach { put(JSONObject().put("id", it.id).put("name", it.name)) }
             })
@@ -333,6 +493,7 @@ class PhoneServer private constructor(private val context: Context, private val 
                 put("chosen", Weather.chosen)
                 Weather.now?.let { put("celsius", it.celsius); put("kind", it.kind.name.lowercase()); put("day", it.day) }
             })
+            .put("camera", CameraAlertStatus.state(context))
     }
 
     /** Home in order, each folder's apps and the hidden apps, by the names Home shows. */
@@ -625,6 +786,15 @@ class PhoneServer private constructor(private val context: Context, private val 
 
     private fun json(o: JSONObject) = newFixedLengthResponse(Response.Status.OK, "application/json; charset=utf-8", o.toString())
 
+    private fun miHomeResult(result: MiHomeLoginResult): JSONObject = when (result) {
+        is MiHomeLoginResult.Success -> JSONObject().put("status", "success").put("userId", result.auth.userId)
+        is MiHomeLoginResult.Captcha -> JSONObject().put("status", "captcha")
+            .put("captcha", android.util.Base64.encodeToString(result.png, android.util.Base64.NO_WRAP))
+        is MiHomeLoginResult.Verify -> JSONObject().put("status", "verify")
+            .put("phone", result.phone).put("email", result.email)
+        is MiHomeLoginResult.Failure -> JSONObject().put("status", "failure").put("message", result.message)
+    }
+
     private fun text(status: Response.Status, msg: String) = newFixedLengthResponse(status, "text/plain; charset=utf-8", msg)
 
     companion object {
@@ -639,9 +809,9 @@ class PhoneServer private constructor(private val context: Context, private val 
         private var running: PhoneServer? = null
 
         /**
-         * Listens for as long as Aerial runs, from Home's start (MainActivity.startWork), so a
-         * computer can open the page at any time without Personalize open on the TV. On every
-         * interface: the address the TV has may change, the page stays the same.
+         * Listens while Personalize is open: WallpaperSheet starts it on open and stops it on
+         * dismiss, so the port is not open while the viewer is elsewhere. On every interface: the
+         * address the TV has may change, the page stays the same.
          */
         @Synchronized
         fun listen(context: Context): PhoneServer? {
@@ -652,6 +822,14 @@ class PhoneServer private constructor(private val context: Context, private val 
                     running = it
                 }
             }.onFailure { Log.w(TAG, "could not listen", it) }.getOrNull()
+        }
+
+        /** Stops the page; called when the sheet that shows the QR closes. */
+        @Synchronized
+        fun stop() {
+            val server = running ?: return
+            running = null
+            runCatching { server.stop() }.onFailure { Log.w(TAG, "could not stop", it) }
         }
 
         /** The address to put in the QR code, listening first if need be, or null offline. */

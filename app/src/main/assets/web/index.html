@@ -393,6 +393,25 @@
   </div>
   <p class="foot" id="wxHint"></p>
 
+  <div id="cameraBox" hidden>
+    <h2 data-i18n="cam_h"></h2>
+    <div class="list">
+      <div class="item"><span class="txt" id="camStatus"></span></div>
+      <div class="item"><span class="txt" data-i18n="cam_mqtt"></span><span class="val" id="camMqtt"></span></div>
+      <div class="item"><span class="txt" data-i18n="cam_last"></span><span class="val" id="camLast"></span></div>
+      <div class="item"><span class="txt" data-i18n="cam_suppressed"></span><span class="val" id="camSuppressed"></span></div>
+    </div>
+    <p class="foot" id="camError"></p>
+    <div id="camAuth"></div>
+    <h2 data-i18n="cam_settings_h"></h2>
+    <div class="list" id="camSettings"></div>
+    <h2 data-i18n="cam_mihome_h"></h2>
+    <div class="list">
+      <div class="item"><span class="txt" id="camMihomeStatus"></span></div>
+    </div>
+    <div id="camMihome"></div>
+  </div>
+
   <div id="moreKids"></div>
   <h2 data-i18n="this_tv"></h2>
   <div class="list">
@@ -440,7 +459,7 @@ let state = null, stateJson = '';
 
 // The language: ?lang=ru in the address, else the one picked under More (kept on the phone), else the
 // first of the phone's preferred languages that has a table, else English. Keys are in KEYS, one array of texts per language.
-const KEYS = ["screensaver", "screensaver_short", "ss_aerial", "ss_photos", "ss_clock", "focus", "focus_high", "focus_standard", "weather", "city_ph", "set", "upload_label", "feedback_h", "feedback_hint", "diag_show", "diag_copy", "diag_github", "hint_aerial", "hint_photos", "hint_clock", "g_live", "g_live_sub", "g_daily", "g_daily_sub", "g_photo", "g_builtin", "g_auto", "toast_wallpaper", "aria_delete", "confirm_delete", "wx_clear", "wx_partlycloudy", "wx_cloudy", "wx_fog", "wx_rain", "wx_snow", "wx_thunder", "wx_chosen", "wx_auto_btn", "toast_auto", "wx_guessed", "wx_none", "tag_source", "aria_rename", "toast_renamed", "toast_name_reset", "toast_rename_fail", "aria_reset_icon", "toast_icon_reset", "focus_hint_standard", "focus_hint_high", "daily_title", "daily_caption", "rotate_title", "rotate_caption", "empty_photos", "add_second", "toast_tv_updated", "sending_n", "toast_added", "toast_no_photos", "toast_send_fail", "toast_city_set", "toast_city_nf", "toast_set_fail", "toast_sending_icon", "toast_icon_set", "toast_icon_bad", "diag_collecting", "toast_diag_fail", "toast_copied", "toast_copy_manual", "language", "hint_follows", "ss_videos", "hint_videos", "videos_h", "videos_upload", "videos_hint", "videos_empty", "confirm_video_delete", "toast_videos_added", "toast_video_bad", "sending_video", "hint_system", "tab_home", "tab_more", "current_wp", "cancel", "save", "name_ph", "rename_hint", "change_icon", "this_tv", "folder_count", "folder_ph", "inputs_h", "inputs_hint", "rename_hint_app", "was_named", "arrange_hint", "arrange_unready", "hidden_h", "hidden_none", "hidden_locked", "show_app", "hide_app", "to_folder", "new_folder", "out_of_folder", "ungroup", "ungroup_confirm", "folder_hint", "toast_hidden", "toast_shown", "toast_in_folder", "toast_out_folder", "toast_ungrouped", "tab_looks", "looks_title", "show_on_home", "source_device", "source_plain", "source_device_hint", "tv_model", "sw_always", "sw_always_sub", "sw_weather", "sw_saver_time", "sw_saver_time_sub", "sw_saver_place", "sw_saver_place_sub", "g_source_sub", "icon_h", "icon_library", "icon_own", "icon_custom", "toast_icon_picked", "drop_hint", "drop_sub", "drop_none", "toast_diag_paste", "kids_h", "elders_h", "kids_used", "kids_left", "kids_nolimit", "kids_allowed", "kids_lock_day", "kids_lock_late", "kids_lock_break", "kids_pin_ph", "kids_unlock", "kids_wrong", "kids_need_pin", "kids_locked_foot", "kids_add", "kids_day", "kids_leave_k", "kids_leave_e", "kids_paused", "kids_resume", "kids_min", "kids_hm", "kids_erase", "kids_hr", "kids_both", "kids_off_line", "kids_settings", "kids_no_pin", "kids_pin_foot", "ks_meta", "ks_on", "ks_on_sub", "ks_block", "ks_block_sub", "ks_block_noguard", "ks_time_h", "ks_weekday", "ks_weekend", "ks_minutes", "ks_nolimit", "ks_window", "ks_from", "ks_to", "ks_break", "ks_break_every", "ks_break_len", "ks_time_foot", "ks_apps", "ks_apps_sub", "ks_input", "ks_save", "ks_saved", "ks_invalid", "ks_for", "wx_temp", "ss_sleep", "hint_sleep", "power_off", "power_off_confirm", "power_off_done", "power_off_fail", "icon_more", "icon_more_hint", "icon_more_fail", "icon_search_ph", "icon_search_none", "tab_files", "files_h", "files_upload", "files_hint", "files_empty", "files_sending", "files_added", "files_bad", "files_needs_storage", "confirm_file_delete", "files_deleted", "files_too_large", "files_no_room", "files_apk_hint"];
+const KEYS = ["screensaver", "screensaver_short", "ss_aerial", "ss_photos", "ss_clock", "focus", "focus_high", "focus_standard", "weather", "city_ph", "set", "upload_label", "feedback_h", "feedback_hint", "diag_show", "diag_copy", "diag_github", "hint_aerial", "hint_photos", "hint_clock", "g_live", "g_live_sub", "g_daily", "g_daily_sub", "g_photo", "g_builtin", "g_auto", "toast_wallpaper", "aria_delete", "confirm_delete", "wx_clear", "wx_partlycloudy", "wx_cloudy", "wx_fog", "wx_rain", "wx_snow", "wx_thunder", "wx_chosen", "wx_auto_btn", "toast_auto", "wx_guessed", "wx_none", "tag_source", "aria_rename", "toast_renamed", "toast_name_reset", "toast_rename_fail", "aria_reset_icon", "toast_icon_reset", "focus_hint_standard", "focus_hint_high", "daily_title", "daily_caption", "rotate_title", "rotate_caption", "empty_photos", "add_second", "toast_tv_updated", "sending_n", "toast_added", "toast_no_photos", "toast_send_fail", "toast_city_set", "toast_city_nf", "toast_set_fail", "toast_sending_icon", "toast_icon_set", "toast_icon_bad", "diag_collecting", "toast_diag_fail", "toast_copied", "toast_copy_manual", "language", "hint_follows", "ss_videos", "hint_videos", "videos_h", "videos_upload", "videos_hint", "videos_empty", "confirm_video_delete", "toast_videos_added", "toast_video_bad", "sending_video", "hint_system", "tab_home", "tab_more", "current_wp", "cancel", "save", "name_ph", "rename_hint", "change_icon", "this_tv", "folder_count", "folder_ph", "inputs_h", "inputs_hint", "rename_hint_app", "was_named", "arrange_hint", "arrange_unready", "hidden_h", "hidden_none", "hidden_locked", "show_app", "hide_app", "to_folder", "new_folder", "out_of_folder", "ungroup", "ungroup_confirm", "folder_hint", "toast_hidden", "toast_shown", "toast_in_folder", "toast_out_folder", "toast_ungrouped", "tab_looks", "looks_title", "show_on_home", "source_device", "source_plain", "source_device_hint", "tv_model", "sw_always", "sw_always_sub", "sw_weather", "sw_saver_time", "sw_saver_time_sub", "sw_saver_place", "sw_saver_place_sub", "g_source_sub", "icon_h", "icon_library", "icon_own", "icon_custom", "toast_icon_picked", "drop_hint", "drop_sub", "drop_none", "toast_diag_paste", "kids_h", "elders_h", "kids_used", "kids_left", "kids_nolimit", "kids_allowed", "kids_lock_day", "kids_lock_late", "kids_lock_break", "kids_pin_ph", "kids_unlock", "kids_wrong", "kids_need_pin", "kids_locked_foot", "kids_add", "kids_day", "kids_leave_k", "kids_leave_e", "kids_paused", "kids_resume", "kids_min", "kids_hm", "kids_erase", "kids_hr", "kids_both", "kids_off_line", "kids_settings", "kids_no_pin", "kids_pin_foot", "ks_meta", "ks_on", "ks_on_sub", "ks_block", "ks_block_sub", "ks_block_noguard", "ks_time_h", "ks_weekday", "ks_weekend", "ks_minutes", "ks_nolimit", "ks_window", "ks_from", "ks_to", "ks_break", "ks_break_every", "ks_break_len", "ks_time_foot", "ks_apps", "ks_apps_sub", "ks_input", "ks_save", "ks_saved", "ks_invalid", "ks_for", "wx_temp", "ss_sleep", "hint_sleep", "power_off", "power_off_confirm", "power_off_done", "power_off_fail", "icon_more", "icon_more_hint", "icon_more_fail", "icon_search_ph", "icon_search_none", "cam_h", "cam_mqtt", "cam_last", "cam_suppressed", "cam_unavailable", "cam_disabled", "cam_authorized", "cam_reauth", "cam_connect", "cam_open_browser", "cam_code_ph", "cam_save", "cam_hint", "cam_refresh", "cam_clear", "cam_cleared", "cam_saved", "cam_failed", "cam_connected", "cam_not_connected", "cam_mihome_h", "cam_mihome_in", "cam_mihome_out", "cam_mihome_expired", "cam_mihome_load", "cam_mihome_signout", "cam_user_ph", "cam_pass_ph", "cam_signin", "cam_captcha_ph", "cam_verify_ph", "cam_submit", "cam_cameras_h", "cam_none", "cam_mihome_hint", "cam_mihome_failed", "cam_event_baby_cry", "cam_event_motion", "cam_event_person", "cam_event_loud", "cam_event_pet", "cam_settings_h", "cam_show_alerts", "cam_popup_duration", "cam_corner", "cam_sound", "cam_cooldown", "cam_seconds", "cam_quality", "cam_quality_auto", "cam_quality_hd", "cam_quality_sd", "cam_corner_bottom_end", "cam_corner_bottom_start", "cam_corner_top_end", "cam_corner_top_start", "cam_default_camera", "cam_default_none", "cam_size", "cam_size_small", "cam_size_medium", "cam_size_large", "tab_files", "files_h", "files_upload", "files_hint", "files_empty", "files_sending", "files_added", "files_bad", "files_needs_storage", "confirm_file_delete", "files_deleted", "files_too_large", "files_no_room", "files_apk_hint"];
 const TEXTS = {
  "zh": [
   "屏幕保护程序",
@@ -651,6 +670,68 @@ const TEXTS = {
   "图标库没加载出来：电视或手机连不上 Aerial 官网。",
   "搜索 App 名称或包名",
   "没有找到。换个叫法试试，或者输入包名。",
+  "摄像头提醒",
+  "MQTT",
+  "最近事件",
+  "已抑制",
+  "这个版本没有此功能",
+  "还没有授权",
+  "已授权",
+  "授权已失效，请重新授权",
+  "用小米账号授权",
+  "登录并同意后，把下面的授权码粘贴进来",
+  "粘贴地址栏里的授权码",
+  "保存",
+  "同意后浏览器打不开 homeassistant.local 是正常的。把整段地址或 code= 后面的部分复制过来。",
+  "刷新令牌",
+  "退出授权",
+  "已退出",
+  "已保存",
+  "没有保存，检查授权码和地区",
+  "已连接",
+  "未连接",
+  "米家账号",
+  "已登录 {user}",
+  "还没有登录",
+  "登录已失效，请重新登录",
+  "读取摄像头",
+  "退出米家账号",
+  "小米账号（手机号、邮箱或 ID）",
+  "密码",
+  "登录",
+  "图片里的字符",
+  "验证码",
+  "继续",
+  "摄像头",
+  "还没有，登录后读取摄像头。",
+  "只用于获取视频密钥和摄像头列表。小米可能会要求图形验证码或手机验证码。",
+  "登录失败，检查账号和地区",
+  "宝宝哭声",
+  "画面变动",
+  "有人出现",
+  "较大声响",
+  "宠物出现",
+  "提醒设置",
+  "显示提醒",
+  "显示时长",
+  "位置",
+  "摄像头声音",
+  "冷却时间",
+  "{n} 秒",
+  "画质",
+  "自动",
+  "高清",
+  "标清",
+  "右下",
+  "左下",
+  "右上",
+  "左上",
+  "默认摄像头",
+  "第一台",
+  "大小",
+  "小",
+  "中",
+  "大",
   "文件",
   "手机传文件",
   "添加文件",
@@ -875,6 +956,68 @@ const TEXTS = {
   "The icon library did not load: the TV or the phone cannot reach Aerial's website.",
   "Search an app name or package",
   "Nothing found. Try another name for it, or its package name.",
+  "Camera Alerts",
+  "MQTT",
+  "Last event",
+  "Suppressed",
+  "Not available in this build",
+  "Not authorized yet",
+  "Authorized",
+  "Authorization expired; authorize again",
+  "Authorize with Xiaomi",
+  "Sign in and approve, then paste the code below",
+  "Paste the code from the address bar",
+  "Save",
+  "After approving, the browser fails to open homeassistant.local. Copy the whole address or just the code= part.",
+  "Refresh token",
+  "Sign out",
+  "Signed out",
+  "Saved",
+  "Not saved; check the code and region",
+  "Connected",
+  "Not connected",
+  "Mi Home Account",
+  "Signed in as {user}",
+  "Not signed in",
+  "Session expired; sign in again",
+  "Load cameras",
+  "Sign out of Mi Home",
+  "Xiaomi account (phone, e-mail or ID)",
+  "Password",
+  "Sign in",
+  "Characters in the picture",
+  "Verification code",
+  "Continue",
+  "Cameras",
+  "None yet; sign in and load your cameras.",
+  "Only for stream keys and the camera list. Xiaomi may ask for a captcha or a code sent to your phone.",
+  "Sign-in failed; check the account and region",
+  "Baby cry",
+  "Motion",
+  "Person",
+  "Loud sound",
+  "Pet",
+  "Alert Settings",
+  "Show Alerts",
+  "Popup Duration",
+  "Corner",
+  "Camera Sound",
+  "Cooldown",
+  "{n} s",
+  "Quality",
+  "Auto",
+  "High",
+  "Standard",
+  "Bottom Right",
+  "Bottom Left",
+  "Top Right",
+  "Top Left",
+  "Default Camera",
+  "First camera",
+  "Size",
+  "Small",
+  "Medium",
+  "Large",
   "Files",
   "Send files",
   "Add files",
@@ -1099,6 +1242,68 @@ const TEXTS = {
   "Библиотека значков не загрузилась: телевизор или телефон не может связаться с сайтом Aerial.",
   "Найти по названию или пакету",
   "Ничего не найдено. Попробуйте другое название или имя пакета.",
+  "Оповещения камеры",
+  "MQTT",
+  "Последнее событие",
+  "Подавлено",
+  "Недоступно в этой сборке",
+  "Ещё не авторизовано",
+  "Авторизовано",
+  "Авторизация истекла; авторизуйтесь снова",
+  "Авторизоваться в Xiaomi",
+  "Войдите и подтвердите, затем вставьте код ниже",
+  "Вставьте код из адресной строки",
+  "Сохранить",
+  "После подтверждения браузер не откроет homeassistant.local — это нормально. Скопируйте весь адрес или часть после code=.",
+  "Обновить токен",
+  "Выйти",
+  "Вы вышли",
+  "Сохранено",
+  "Не сохранено; проверьте код и регион",
+  "Подключено",
+  "Не подключено",
+  "Аккаунт Mi Home",
+  "Вы вошли как {user}",
+  "Вход не выполнен",
+  "Сессия истекла; войдите снова",
+  "Загрузить камеры",
+  "Выйти из Mi Home",
+  "Аккаунт Xiaomi (телефон, e-mail или ID)",
+  "Пароль",
+  "Войти",
+  "Символы на картинке",
+  "Код подтверждения",
+  "Продолжить",
+  "Камеры",
+  "Пока нет; войдите и загрузите камеры.",
+  "Только для ключей трансляции и списка камер. Xiaomi может запросить капчу или код в SMS.",
+  "Вход не удался; проверьте аккаунт и регион",
+  "Плач ребёнка",
+  "Движение",
+  "Человек",
+  "Громкий звук",
+  "Питомец",
+  "Настройки оповещений",
+  "Показывать оповещения",
+  "Длительность",
+  "Угол",
+  "Звук камеры",
+  "Пауза",
+  "{n} с",
+  "Качество",
+  "Авто",
+  "Высокое",
+  "Стандартное",
+  "Снизу справа",
+  "Снизу слева",
+  "Сверху справа",
+  "Сверху слева",
+  "Камера по умолчанию",
+  "Первая камера",
+  "Размер",
+  "Маленький",
+  "Средний",
+  "Большой",
   "Файлы",
   "Отправить файлы",
   "Добавить файлы",
@@ -1323,6 +1528,68 @@ const TEXTS = {
   "Бібліотека значків не завантажилася: телевізор або телефон не може з'єднатися із сайтом Aerial.",
   "Знайти за назвою або пакетом",
   "Нічого не знайдено. Спробуйте іншу назву або назву пакета.",
+  "Оповіщення камери",
+  "MQTT",
+  "Остання подія",
+  "Пригнічено",
+  "Недоступно в цій збірці",
+  "Ще не авторизовано",
+  "Авторизовано",
+  "Авторизація минула; авторизуйтеся знову",
+  "Авторизуватися в Xiaomi",
+  "Увійдіть і підтвердьте, потім вставте код нижче",
+  "Вставте код з адресного рядка",
+  "Зберегти",
+  "Після підтвердження браузер не відкриє homeassistant.local — це нормально. Скопіюйте всю адресу або частину після code=.",
+  "Оновити токен",
+  "Вийти",
+  "Ви вийшли",
+  "Збережено",
+  "Не збережено; перевірте код і регіон",
+  "Підключено",
+  "Не підключено",
+  "Обліковий запис Mi Home",
+  "Ви увійшли як {user}",
+  "Вхід не виконано",
+  "Сесія минула; увійдіть знову",
+  "Завантажити камери",
+  "Вийти з Mi Home",
+  "Обліковий запис Xiaomi (телефон, e-mail або ID)",
+  "Пароль",
+  "Увійти",
+  "Символи на зображенні",
+  "Код підтвердження",
+  "Продовжити",
+  "Камери",
+  "Поки немає; увійдіть і завантажте камери.",
+  "Лише для ключів трансляції та списку камер. Xiaomi може запросити капчу або код у SMS.",
+  "Вхід не вдався; перевірте обліковий запис і регіон",
+  "Плач дитини",
+  "Рух",
+  "Людина",
+  "Гучний звук",
+  "Тварина",
+  "Налаштування оповіщень",
+  "Показувати оповіщення",
+  "Тривалість",
+  "Кут",
+  "Звук камери",
+  "Пауза",
+  "{n} с",
+  "Якість",
+  "Авто",
+  "Висока",
+  "Стандартна",
+  "Знизу праворуч",
+  "Знизу ліворуч",
+  "Зверху праворуч",
+  "Зверху ліворуч",
+  "Камера за замовчуванням",
+  "Перша камера",
+  "Розмір",
+  "Малий",
+  "Середній",
+  "Великий",
   "Файли",
   "Надіслати файли",
   "Додати файли",
@@ -1547,6 +1814,68 @@ const TEXTS = {
   "Белгішелер кітапханасы жүктелмеді: теледидар не телефон Aerial сайтына қосыла алмайды.",
   "Қолданба атауын не бумасын іздеу",
   "Ештеңе табылмады. Басқа атауын не бума атауын жазып көріңіз.",
+  "Камера ескертулері",
+  "MQTT",
+  "Соңғы оқиға",
+  "Бәсеңдетілді",
+  "Бұл жинақта қолжетімсіз",
+  "Әлі авторизацияланбаған",
+  "Авторизацияланған",
+  "Авторизация мерзімі бітті; қайта авторизациялаңыз",
+  "Xiaomi арқылы авторизациялау",
+  "Кіріп, растаңыз, содан кейін төмендегі кодты қойыңыз",
+  "Мекенжай жолынан кодты қойыңыз",
+  "Сақтау",
+  "Растағаннан кейін браузер homeassistant.local ашпайды — бұл қалыпты. Бүкіл мекенжайды немесе code= бөлігін көшіріңіз.",
+  "Токенді жаңарту",
+  "Шығу",
+  "Шықтыңыз",
+  "Сақталды",
+  "Сақталмады; кодты және аймақты тексеріңіз",
+  "Қосылған",
+  "Қосылмаған",
+  "Mi Home аккаунты",
+  "{user} ретінде кірдіңіз",
+  "Кірмегенсіз",
+  "Сессия мерзімі бітті; қайта кіріңіз",
+  "Камераларды жүктеу",
+  "Mi Home-нан шығу",
+  "Xiaomi аккаунты (телефон, e-mail немесе ID)",
+  "Құпия сөз",
+  "Кіру",
+  "Суреттегі таңбалар",
+  "Растау коды",
+  "Жалғастыру",
+  "Камералар",
+  "Әзірге жоқ; кіріп, камераларды жүктеңіз.",
+  "Тек трансляция кілттері мен камералар тізімі үшін. Xiaomi капча немесе SMS кодын сұрауы мүмкін.",
+  "Кіру сәтсіз; аккаунт пен аймақты тексеріңіз",
+  "Бала жылауы",
+  "Қозғалыс",
+  "Адам",
+  "Қатты дыбыс",
+  "Үй жануары",
+  "Ескерту баптаулары",
+  "Ескертулерді көрсету",
+  "Көрсету ұзақтығы",
+  "Орны",
+  "Камера дыбысы",
+  "Күту уақыты",
+  "{n} с",
+  "Сапасы",
+  "Авто",
+  "Жоғары",
+  "Стандартты",
+  "Төменгі оң",
+  "Төменгі сол",
+  "Жоғарғы оң",
+  "Жоғарғы сол",
+  "Әдепкі камера",
+  "Бірінші камера",
+  "Өлшем",
+  "Кіші",
+  "Орташа",
+  "Үлкен",
   "Файлдар",
   "Файл жіберу",
   "Файл қосу",
@@ -2008,6 +2337,241 @@ function renderMore() {
     b.onclick = async () => { try { take(await api('api/weather/auto', {})); toast(t('toast_auto')); } catch (e) { toast(t('toast_set_fail')); } };
     hint.append(b);
   } else hint.textContent = w.place ? t('wx_guessed', { place: w.place }) : t('wx_none');
+  renderCamera();
+}
+
+/* Camera alerts: OAuth setup, connection state and what happened last. The card is absent in the
+   launcher-only build and on TVs below Android 8. */
+const CAM_REGIONS = ['cn', 'de', 'i2', 'ru', 'sg', 'us'];
+function renderCamera() {
+  const cam = state.camera || {};
+  const box = $('#cameraBox');
+  box.hidden = !cam.available;
+  if (!cam.available) return;
+  $('#camStatus').textContent = cam.needsReauth ? t('cam_reauth') : cam.authorized ? t('cam_authorized') : t('cam_disabled');
+  const m = cam.mqtt || {};
+  $('#camMqtt').textContent = m.connected ? t('cam_connected') : (m.state || t('cam_not_connected'));
+  const ev = m.lastEvent || '';
+  $('#camLast').textContent = ev ? `${ev}${m.lastEventAt ? ' · ' + new Date(m.lastEventAt).toLocaleTimeString() : ''}` : '—';
+  $('#camSuppressed').textContent = String(m.suppressed || 0);
+  $('#camError').textContent = m.lastError || '';
+  const auth = $('#camAuth');
+  // Do not wipe the code field while the owner is typing: the page polls every few seconds.
+  if (auth.contains(document.activeElement)) return;
+  auth.replaceChildren();
+  if (!cam.authorized || cam.needsReauth) {
+    const l = el('div', 'list'); auth.appendChild(l);
+    const start = el('button', 'item tint center', t('cam_connect'));
+    start.onclick = async () => {
+      try {
+        const next = await api('api/camera/oauth/start', {});
+        if (!next.url) throw new Error('no url');
+        window.open(next.url, '_blank', 'noopener');
+        toast(t('cam_open_browser'));
+      } catch (e) { toast(t('toast_set_fail')); }
+    };
+    l.appendChild(start);
+    const form = el('form', 'item field');
+    const code = el('input'); code.type = 'text'; code.placeholder = t('cam_code_ph');
+    code.autocomplete = 'off'; code.autocapitalize = 'off'; code.spellcheck = false; code.id = 'camCode';
+    const region = el('select'); region.id = 'camRegion';
+    for (const r of CAM_REGIONS) { const o = el('option', '', r); o.value = r; if (r === 'cn') o.selected = true; region.appendChild(o); }
+    const save = el('button', 'link', t('cam_save')); save.type = 'submit';
+    form.append(code, region, save); auth.appendChild(form);
+    form.onsubmit = async e => {
+      e.preventDefault();
+      const value = code.value.trim(); if (!value) return;
+      save.disabled = true; code.blur();
+      try {
+        const next = await api('api/camera/oauth/code', { code: value, region: region.value });
+        if (!next.saved) throw new Error(next.error || 'not saved');
+        take(next); toast(t('cam_saved'));
+      } catch (err) { toast(t('cam_failed')); } finally { save.disabled = false; }
+    };
+    auth.appendChild(el('p', 'foot', t('cam_hint')));
+  } else {
+    const l = el('div', 'list'); auth.appendChild(l);
+    const refresh = el('button', 'item tint center', t('cam_refresh'));
+    refresh.onclick = async () => {
+      refresh.disabled = true;
+      try {
+        const next = await api('api/camera/oauth/refresh', { force: '1' });
+        if (!next.saved) throw new Error(next.error || 'not saved');
+        take(next); toast(t('cam_saved'));
+      } catch (e) { toast(t('cam_failed')); } finally { refresh.disabled = false; }
+    };
+    l.appendChild(refresh);
+    const clear = el('button', 'item tint center', t('cam_clear'));
+    clear.onclick = async () => {
+      try { take(await api('api/camera/oauth/clear', {})); toast(t('cam_cleared')); } catch (e) { toast(t('toast_set_fail')); }
+    };
+    l.appendChild(clear);
+  }
+  renderMiHome(cam);
+  renderCameraSettings(cam);
+}
+
+/* The alert policy: what opens a popup and how it behaves. */
+function renderCameraSettings(cam) {
+  const list = $('#camSettings');
+  if (list.contains(document.activeElement)) return;
+  list.replaceChildren();
+  const policy = cam.policy || {};
+  const kinds = new Set(policy.kinds || []);
+  const post = async fields => {
+    try { take(await api('api/camera/policy', fields)); toast(t('cam_saved')); }
+    catch (e) { toast(t('toast_set_fail')); }
+  };
+  const row = el('div', 'item');
+  row.appendChild(el('span', 'txt', t('cam_show_alerts')));
+  const sw = el('input', 'switch'); sw.type = 'checkbox'; sw.checked = !!cam.enabled;
+  sw.onchange = async () => {
+    try { take(await api('api/camera/settings', { enabled: sw.checked ? '1' : '0' })); toast(t('cam_saved')); }
+    catch (e) { sw.checked = !sw.checked; toast(t('toast_set_fail')); }
+  };
+  row.appendChild(sw); list.appendChild(row);
+  for (const [key, label] of [['baby_cry', 'cam_event_baby_cry'], ['person', 'cam_event_person'], ['motion', 'cam_event_motion'], ['loud', 'cam_event_loud'], ['pet', 'cam_event_pet']]) {
+    const r = el('label', 'item');
+    r.appendChild(el('span', 'txt', t(label)));
+    const c = el('input', 'switch'); c.type = 'checkbox'; c.checked = kinds.has(key);
+    c.onchange = () => {
+      if (c.checked) kinds.add(key); else kinds.delete(key);
+      post({ kinds: [...kinds].join(',') });
+    };
+    r.appendChild(c); list.appendChild(r);
+  }
+  const selectRow = (label, options, value, field) => {
+    const r = el('label', 'item');
+    r.appendChild(el('span', 'txt', t(label)));
+    const s = el('select');
+    for (const [v, text] of options) { const o = el('option', '', text); o.value = v; if (v == value) o.selected = true; s.appendChild(o); }
+    s.onchange = () => post({ [field]: s.value });
+    r.appendChild(s); list.appendChild(r);
+  };
+  selectRow('cam_popup_duration', [10, 15, 25, 40].map(v => [v, t('cam_seconds', { n: v })]), policy.popup, 'popup');
+  selectRow('cam_cooldown', [30, 60, 120, 300].map(v => [v, t('cam_seconds', { n: v })]), policy.cooldown, 'cooldown');
+  selectRow('cam_corner', [
+    ['bottom_end', t('cam_corner_bottom_end')], ['bottom_start', t('cam_corner_bottom_start')],
+    ['top_end', t('cam_corner_top_end')], ['top_start', t('cam_corner_top_start')],
+  ], policy.corner, 'corner');
+  selectRow('cam_quality', [['auto', t('cam_quality_auto')], ['hd', t('cam_quality_hd')], ['sd', t('cam_quality_sd')]], policy.quality, 'quality');
+  selectRow('cam_size', [['small', t('cam_size_small')], ['medium', t('cam_size_medium')], ['large', t('cam_size_large')]], policy.size, 'size');
+  if ((cam.cameras || []).length) {
+    const defaultRow = el('label', 'item');
+    defaultRow.appendChild(el('span', 'txt', t('cam_default_camera')));
+    const ds = el('select');
+    const none = el('option', '', t('cam_default_none')); none.value = ''; if (!policy.defaultCamera) none.selected = true; ds.appendChild(none);
+    for (const c of cam.cameras) { const o = el('option', '', c.name || c.did); o.value = c.did; if (policy.defaultCamera === c.did) o.selected = true; ds.appendChild(o); }
+    ds.onchange = () => post({ defaultCamera: ds.value });
+    defaultRow.appendChild(ds); list.appendChild(defaultRow);
+  }
+  const soundRow = el('label', 'item');
+  soundRow.appendChild(el('span', 'txt', t('cam_sound')));
+  const sound = el('input', 'switch'); sound.type = 'checkbox'; sound.checked = !!policy.sound;
+  sound.onchange = () => post({ sound: sound.checked ? '1' : '0' });
+  soundRow.appendChild(sound); list.appendChild(soundRow);
+}
+
+/* Mi Home's separate service login, for stream keys and the camera list. */
+let miLogin = null;
+function renderMiHome(cam) {
+  const mh = cam.mihome || {};
+  $('#camMihomeStatus').textContent = mh.signedIn
+    ? (mh.needsReauth ? t('cam_mihome_expired') : t('cam_mihome_in', { user: mh.userId }))
+    : t('cam_mihome_out');
+  const box = $('#camMihome');
+  if (box.contains(document.activeElement)) return;
+  box.replaceChildren();
+  if (!mh.signedIn || mh.needsReauth) {
+    const form = el('form', 'list');
+    const user = el('label', 'item field'); const userIn = el('input');
+    userIn.type = 'text'; userIn.placeholder = t('cam_user_ph'); userIn.autocomplete = 'username'; userIn.autocapitalize = 'off';
+    user.appendChild(userIn); form.appendChild(user);
+    const pass = el('label', 'item field'); const passIn = el('input');
+    passIn.type = 'password'; passIn.placeholder = t('cam_pass_ph'); passIn.autocomplete = 'current-password';
+    pass.appendChild(passIn); form.appendChild(pass);
+    const reg = el('select'); reg.id = 'camMiRegion';
+    for (const r of CAM_REGIONS) { const o = el('option', '', r); o.value = r; if (r === (mh.region || 'cn')) o.selected = true; reg.appendChild(o); }
+    const sign = el('button', 'item tint center', t('cam_signin')); sign.type = 'submit';
+    form.append(reg, sign); box.appendChild(form);
+    form.onsubmit = async e => {
+      e.preventDefault();
+      const u = userIn.value.trim(), p = passIn.value; if (!u || !p) return;
+      sign.disabled = true; passIn.blur();
+      try {
+        const next = await api('api/camera/mihome/login', { user: u, password: p, region: reg.value });
+        miLogin = next.mihomeResult || null;
+        if (miLogin && miLogin.status === 'success') { miLogin = null; toast(t('cam_saved')); }
+        else if (miLogin && miLogin.status === 'failure') toast(miLogin.message || t('cam_mihome_failed'));
+        take(next);
+      } catch (err) { toast(t('cam_mihome_failed')); } finally { sign.disabled = false; }
+    };
+    box.appendChild(el('p', 'foot', t('cam_mihome_hint')));
+    if (miLogin && miLogin.status === 'captcha') {
+      const c = el('div', 'list');
+      const img = el('img'); img.alt = ''; img.src = 'data:image/png;base64,' + miLogin.captcha;
+      img.style.maxWidth = '100%'; c.appendChild(img);
+      const f = el('form', 'item field'); const ci = el('input');
+      ci.type = 'text'; ci.placeholder = t('cam_captcha_ph'); ci.autocomplete = 'off';
+      const b = el('button', 'link', t('cam_submit')); b.type = 'submit';
+      f.append(ci, b); c.appendChild(f); box.appendChild(c);
+      f.onsubmit = ev => {
+        ev.preventDefault(); if (!ci.value.trim()) return;
+        submitMiHome('api/camera/mihome/captcha', { code: ci.value.trim(), region: reg.value }, b);
+      };
+    } else if (miLogin && miLogin.status === 'verify') {
+      const c = el('div', 'list');
+      const f = el('form', 'item field'); const ci = el('input');
+      ci.type = 'text'; ci.placeholder = t('cam_verify_ph'); ci.autocomplete = 'one-time-code';
+      const b = el('button', 'link', t('cam_submit')); b.type = 'submit';
+      f.append(ci, b); c.appendChild(f); box.appendChild(c);
+      f.onsubmit = ev => {
+        ev.preventDefault(); if (!ci.value.trim()) return;
+        submitMiHome('api/camera/mihome/verify', { ticket: ci.value.trim(), region: reg.value }, b);
+      };
+    }
+  } else {
+    const l = el('div', 'list'); box.appendChild(l);
+    const load = el('button', 'item tint center', t('cam_mihome_load'));
+    load.onclick = async () => {
+      load.disabled = true;
+      try { take(await api('api/camera/mihome/devices', {})); toast(t('cam_saved')); }
+      catch (e) { toast(t('cam_mihome_failed')); } finally { load.disabled = false; }
+    };
+    l.appendChild(load);
+    const out = el('button', 'item tint center', t('cam_mihome_signout'));
+    out.onclick = async () => {
+      try { take(await api('api/camera/mihome/clear', {})); toast(t('cam_cleared')); } catch (e) { toast(t('toast_set_fail')); }
+    };
+    l.appendChild(out);
+    const cams = cam.cameras || [];
+    const cl = el('div', 'list'); cl.style.marginTop = '10px';
+    const h = el('div', 'item'); h.appendChild(el('span', 'txt', t('cam_cameras_h'))); cl.appendChild(h);
+    if (!cams.length) cl.appendChild(el('div', 'item', t('cam_none')));
+    for (const c of cams) {
+      const row = el('label', 'item'); const txt = el('span', 'txt', c.name || c.did);
+      txt.appendChild(el('span', 'sub', c.model || ''));
+      const sw = el('input', 'switch'); sw.type = 'checkbox'; sw.checked = c.alerts !== false;
+      sw.setAttribute('aria-label', c.name || c.did);
+      sw.onchange = async () => {
+        try {
+          take(await api('api/camera/cameras', { did: c.did, name: c.name, model: c.model, ip: c.ip, channel: c.channel, alerts: sw.checked ? '1' : '0' }));
+        } catch (e) { sw.checked = !sw.checked; toast(t('toast_set_fail')); }
+      };
+      row.append(txt, sw); cl.appendChild(row);
+    }
+    box.appendChild(cl);
+  }
+}
+async function submitMiHome(path, fields, button) {
+  button.disabled = true;
+  try {
+    const next = await api(path, fields);
+    miLogin = next.mihomeResult || null;
+    if (miLogin && miLogin.status === 'success') { miLogin = null; toast(t('cam_saved')); }
+    else if (miLogin && miLogin.status === 'failure') toast(miLogin.message || t('cam_mihome_failed'));
+    take(next);
+  } catch (e) { toast(t('cam_mihome_failed')); } finally { button.disabled = false; }
 }
 function renderInputs() {
   const inputs = state.inputs || [];

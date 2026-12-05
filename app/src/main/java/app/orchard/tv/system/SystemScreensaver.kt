@@ -3,6 +3,7 @@ package app.orchard.tv.system
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
@@ -37,6 +38,25 @@ object SystemScreensaver {
     fun firmwareDream(context: Context): String? =
         runCatching { Settings.Secure.getString(context.contentResolver, DEFAULT_COMPONENT) }.getOrNull()
             ?.takeIf { it.isNotBlank() && !it.startsWith(context.packageName + "/") }
+
+    /**
+     * Whether the TV has a system screensaver Aerial can hand over to: the settings that select and
+     * switch it exist, and one of the timeouts the firmware uses is valid. Sony BRAVIA VH21
+     * (Android 12) has both (screen_off_timeout 2 h). Xiaomi HyperOS runs its saver outside
+     * Android's dream and keeps screen_saver_timeout, which counts as the timer there.
+     */
+    fun hasSystemSaver(context: Context): Boolean {
+        val resolver = context.contentResolver
+        val enabled = runCatching { Settings.Secure.getInt(resolver, "screensaver_enabled", -1) }.getOrDefault(-1)
+        val components = runCatching { Settings.Secure.getString(resolver, COMPONENTS) }.getOrNull()?.takeIf { it.isNotBlank() }
+        if (enabled == -1 && components == null) return false
+        val off = runCatching { Settings.System.getLong(resolver, Settings.System.SCREEN_OFF_TIMEOUT, -1L) }.getOrDefault(-1L)
+        val saver = runCatching { Settings.System.getLong(resolver, "screen_saver_timeout", -1L) }.getOrDefault(-1L)
+        return off in 1 until 24 * 60 * 60 * 1000L || saver > 0
+    }
+
+    /** Whether the TV has a page where the screensaver can be chosen; see SystemProbe.screensaverSettingsIntent. */
+    fun hasSaverPicker(context: Context): Boolean = SystemProbe.screensaverSettingsIntent(context) != null
 
     /**
      * After how long the firmware starts its own screensaver, for "System" chosen: Xiaomi's own
@@ -91,6 +111,55 @@ object SystemScreensaver {
 
     private const val DREAM_ANSWER_MS = 5_000L
     private const val DREAM_FRAME_MS = 15_000L
+
+    /**
+     * The system's dream did not show when asked: for the rest of the process, and from the second
+     * time on this firmware build also for later ones. Known only for the process, every first
+     * screensaver after Aerial restarted waited on a dream that never came and showed black
+     * meanwhile (Coocaa C10, Android 9, issue #915). Twice, so that one slow start does not give up
+     * a dream that works; a dream that shows, or a firmware update, starts the count again.
+     */
+    @Volatile private var dreamFailsNow = false
+    private const val DREAM_FAILS_ON = "dream_fails_on"
+    private const val DREAM_FAILS = "dream_fails"
+    private const val DREAM_BLACK_MS = 2_000L
+
+    fun dreamFails(context: Context): Boolean = dreamFailsNow || dreamFailCount(context) >= 2
+
+    private fun dreamFailCount(context: Context): Int {
+        val prefs = context.getSharedPreferences("system", Context.MODE_PRIVATE)
+        return if (prefs.getString(DREAM_FAILS_ON, null) == Build.FINGERPRINT) prefs.getInt(DREAM_FAILS, 0) else 0
+    }
+
+    fun noteDreamFails(context: Context) {
+        dreamFailsNow = true
+        context.getSharedPreferences("system", Context.MODE_PRIVATE).edit()
+            .putString(DREAM_FAILS_ON, Build.FINGERPRINT).putInt(DREAM_FAILS, dreamFailCount(context) + 1).apply()
+    }
+
+    /**
+     * The dream Home asked for showed its first frame [blackMs] after Home's window went. Slower
+     * than Home's own screensaver would have been counts as not showing: Coocaa C10 (Android 9,
+     * issue #915) cold-started SystemUI for every dream, 1.2 to 2.7 s of black each time, for
+     * the first eight screensavers after every boot, since the dream did show in the end.
+     */
+    fun dreamShowedAfter(context: Context, blackMs: Long) {
+        if (blackMs <= DREAM_BLACK_MS) return noteDreamShown(context)
+        DiagLog.i("the system's dream showed after $blackMs ms of black; Aerial's own screensaver from now on")
+        noteDreamFails(context)
+    }
+
+    private fun noteDreamShown(context: Context) {
+        if (dreamFailCount(context) > 0) context.getSharedPreferences("system", Context.MODE_PRIVATE).edit().remove(DREAM_FAILS).apply()
+    }
+
+    /**
+     * Whether the TV's own screensaver is the one that should start, so Aerial must not run its own
+     * timer or hold the screen on: Aerial's dream is the TV's screensaver, the TV has a timer for
+     * it, and the dream has not been failing on this firmware. See MainActivity.restartIdleTimer.
+     */
+    fun systemOwnsTiming(context: Context): Boolean =
+        isAerials(context) && hasSystemSaver(context) && !dreamFails(context)
 
     /** Starts the TV's dream now, whichever it is; false where that is not possible. */
     fun startDream(context: Context): Boolean {

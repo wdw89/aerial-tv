@@ -36,14 +36,16 @@ class LayoutStore(context: Context) {
     fun arrange(all: List<AppEntry>, folderTile: (Folder, List<AppEntry>) -> AppEntry): Arrangement {
         val byKey = all.associateBy { it.key }
         if (!initialized) {
-            order = all.sortedWith(Defaults.comparator).map { it.key }
+            order = all.sortedWith(Defaults.camerasFirst.then(Defaults.comparator)).map { it.key }
             hidden = Defaults.hidden(byKey.keys)
             initialized = true
         }
         val known = order.toHashSet().apply { folders.values.forEach { addAll(it.apps) } }
         val fresh = all.filter { it.key !in known }.sortedWith(Defaults.comparator).map { it.key }
         // Keep keys of apps that are only temporarily missing (e.g. updating) so they return in place.
-        order = order + fresh
+        // New cameras take the front of Home: switching to a camera is then one press from the top row.
+        val newCameras = fresh.filter { it.startsWith(CAMERA_KEY_PREFIX) }
+        order = newCameras + order + fresh.filterNot { it in newCameras }
         save()
         val contents = folders.mapValues { (_, f) -> f.apps.mapNotNull(byKey::get).filter { it.key !in hidden } }
         val home = order.mapNotNull { key ->
@@ -208,6 +210,9 @@ class LayoutStore(context: Context) {
 
 /** First-run arrangement: streaming apps first, the TV's own utilities last. */
 private object Defaults {
+    /** New cameras take the front of Home; the rest keep the usual order. */
+    val camerasFirst: Comparator<AppEntry> = compareBy { if (it.key.startsWith(CAMERA_KEY_PREFIX)) 0 else 1 }
+
     private val preferred = listOf(
         "com.ktcp.video",                  // 云视听极光
         "com.gitvdemo.video",              // 银河奇异果

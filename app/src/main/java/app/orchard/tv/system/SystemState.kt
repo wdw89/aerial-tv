@@ -379,6 +379,14 @@ object SystemProbe {
     fun homeSettingsIntent(context: Context): Intent? =
         if (BuildConfig.FLAVOR == "standard") resolvable(context, Intent(Settings.ACTION_HOME_SETTINGS)) else null
 
+    /**
+     * The TV's screensaver page, where Aerial can be chosen as the system screensaver. Sony BRAVIA
+     * VH21 (Android 12) resolves it to com.android.tv.settings' DaydreamActivity; on TVs without
+     * the page it returns null and the caller falls back to the settings root.
+     */
+    fun screensaverSettingsIntent(context: Context): Intent? =
+        resolvable(context, Intent(Settings.ACTION_DREAM_SETTINGS))
+
     fun revivalSettingsIntent(context: Context): Intent? =
         resolvable(context, Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"))
 

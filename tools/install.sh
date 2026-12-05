@@ -142,8 +142,7 @@ grant() {
   # Android 13 and later restrict an app installed from a file (a USB stick, a file manager, Aerial's
   # own update before 1.63): its accessibility service may not be switched on. Both TVs where Home
   # Guard kept going off had it denied (OBE R3 Ultra Max and TCL 75T7M Pro, Android 14, issues #811
-  # #829). Older Android does not know the op, which is fine.
-  adb shell appops set "$PKG" ACCESS_RESTRICTED_SETTINGS allow 2>/dev/null || true
+  # #829). The guard asks for this in grant_guard; nothing else needs it.
   # TCL's 自启动管理 (TclAppBootManager in system_server) refuses to start or bind third-party apps
   # after a reboot unless these TCL-only app ops allow it; without them the TV boots to TCL's launcher.
   # FFALCON T966D5 (Android 14) names them AUTO_START / ASSOC_START (issue #817); it also puts them
@@ -152,6 +151,12 @@ grant() {
   for op in APP_AUTO_START APP_ASSOC_START AUTO_START ASSOC_START; do
     adb shell appops set "$PKG" "$op" allow >/dev/null 2>&1 || true
   done
+}
+
+# Grants only Home Guard needs. Called where the install turns the guard on (Home stayed on the
+# stock launcher, the guard flavor, or repair), never on a TV that already accepts Aerial as Home.
+grant_guard() {
+  adb shell appops set "$PKG" ACCESS_RESTRICTED_SETTINGS allow 2>/dev/null || true
   adb shell cmd notification allow_listener "$PKG/$PKG.guard.RevivalListener" 2>/dev/null || true  # come back after a kill
   # Android 6 and 7 have no `cmd` (LeTV X4-43 and Dangbei F3, Android 6: "cmd: not found", issues
   # #1127 #1145): add the listener to the setting itself, keeping the ones already there.
@@ -238,6 +243,8 @@ fi
 if [ "$FLAVOR" = repair ]; then
   adb shell pm path "$PKG" >/dev/null 2>&1 || { echo "Aerial is not installed on this TV." >&2; exit 1; }
   grant
+  adb shell am broadcast -a "$PKG.CONFIG" -n "$PKG/.guard.ConfigReceiver" --ez guard true >/dev/null 2>&1 || true
+  grant_guard
   restart_aerial
   if wait_guard 8; then echo "Home Guard is running again. Press Home on the remote."; exit 0; fi
   echo "Aerial is open, but Home Guard is not running. Run the install command again." >&2
@@ -483,6 +490,11 @@ if [ "$FLAVOR" = standard ]; then
   esac
   echo "The firmware still sends Home to $HOME_NOW; turning on Aerial Home Guard."
 fi
+
+# The guard is wanted now: Aerial knows it from the broadcast, and the listener lets Android bring
+# it back after a kill. Both only here, where Home did not stay on Aerial.
+adb shell am broadcast -a "$PKG.CONFIG" -n "$PKG/.guard.ConfigReceiver" --ez guard true >/dev/null 2>&1 || true
+grant_guard
 
 # Aerial switches the guard on itself when it starts (it has WRITE_SECURE_SETTINGS by now). Do it
 # here as well, appending to the list so no other service is dropped.

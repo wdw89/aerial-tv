@@ -71,7 +71,9 @@ only enough to use what the phone sent.
 ## Security
 
 - The phone page keeps the existing 8-character per-TV token; it is the only way to reach the
-  upload endpoints.
+  upload endpoints. The page is served only while the TV's Personalize sheet is open (the QR card
+  is on its Phone page); closing the sheet stops the port. Keep it open while sending. The TV's
+  Files screen works independently of it.
 - File names are reduced to a single path component, control characters and `\/:*?"<>|` removed,
   and cut to 120 characters with the extension kept.
 - Uploads are written to a temporary name and renamed only when complete. MediaStore entries stay

@@ -4,13 +4,31 @@
 
 ## 未发布：手机页传文件 / 电视「文件」（分支 `feature/file-transfer`）
 
+- 合入 main 后同步了新的设置页/手机页生命周期：Personalize 现在是两栏分类页（`9873a67`），手机页/`PhoneServer` 只在个性化面板打开时运行（`df8768b`），关闭后端口即停。**传文件时保持个性化面板开着**；电视端控制中心的「文件」页独立，不受影响。
 - 手机页新增 **Files** 标签，可传任意文件（含 APK）；文件存到电视的 **公共 `Download/Aerial`**。Android 10+ 走 `MediaStore.Downloads`（`RELATIVE_PATH=Download/Aerial`），不需要存储权限；Android 5–9 直接写公共目录，Android 6–9 要在电视的「文件」页允许存储。单文件最多 2 GB，始终留 1 GiB。
 - 控制中心 →「文件」列出 Aerial 自己写进 `Download/Aerial` 的文件；APK 可选中后交给系统安装器（FileProvider + `application/vnd.android.package-archive`，Android 8+ 先查 `canRequestPackageInstalls`），图片和文本可在应用内预览，其他文件用系统应用打开，可删除。不是通用文件管理器，不列 U 盘或别的 App 放进来的文件。
 - 这是户主 2026-12-04 定的原则例外：手机页可传 APK，电视只在户主选中后调系统安装器，不静默安装、不自动下载、不推荐或内置应用商店；`AGENTS.md` 已改，`docs/FILES.md` 记录了存储和范围。
 - 已做：标准/guard release 和 Lite release 编译、lintVital 通过；`FileStoreTest` 6 条过（名称清洗、MIME、重名）；Android 16（sdk 36）模拟器上用 phone API 传文本和 APK，`/sdcard/Download/Aerial` 可见，Files 页列出、详情和安装 Intent 打开系统安装器，文本预览正常，delete API 删除成功。
 - Review 后修：Lite 共用手机页但没有收件箱，state 没有 `files` 时隐藏 Files 标签，并拦住上传/拖拽；空收件箱、无预览的文件补了可聚焦控件（刷新/允许存储/打开方式），删除确认用单独的 FocusRequester；APK 详情不再给 Open with，避免绕过未知来源检查；打开文件/安装器/设置时不再先关掉 Files 页，返回还在收件箱；Android 5–9 在 `files` 偏好里记自己创建的文件名，只列/只删这些，避免删到户主或 U 盘放进来的文件；体积改用系统 `Formatter`/`NumberFormat`，按语言显示小数；补了 ARCHITECTURE 的 `files/` 地图和 PhoneServer 接口；`files_public`/`files_drop_none` 两个没用的五语字符串删掉。
+- 合入 main 时 `:lite:compileReleaseKotlin` 已被 main 的摄像头/屏保改动弄坏（共享 `LayoutStore` 缺 `CAMERA_KEY_PREFIX`，Lite 的 `Panels` 还引用被删的 `ss_follow_hint`）；合并时补了 Lite 的常量和旧提示字符串，`lite:assembleRelease` 重新通过。合入后只跑了编译/单测；模拟器已关闭，手机页/电视端的新集成没有重跑。
 - **没有验证**：小米 / TCL 真机；Android 5–9 的存储权限和直接写目录；Android 10/11 的 MediaStore；图片预览（模拟器最后没截到）；电视上的删除确认和新的刷新/允许存储焦点路径；手机浏览器里实际点上传（只用 curl 调了接口）；安装器走完安装。
 - 注意：卸载重装后，旧安装写进 `Download/Aerial` 的文件仍在公共目录，但新安装不再拥有它们（Android 10+；5–9 的 `files` 偏好也随卸载清掉），Files 页列不出来；电视自带的文件管理器仍能打开/删除。重装后要重新传。
+
+## 摄像头提醒（2026-11-29，已合入 main，真机验证进行中）
+
+- 已合入 `main`（`d042810`）；设置页已并入两栏 Personalize 的「摄像头提醒」页，入口是 Aerial 右上角相机图标。
+- 新增 `standardCamera`/`guardCamera` flavor（minSdk 26）和 `camera/` 下的 Go bridge；普通 `standard`/`guard` 不打包 AAR/Paho，仍 3.1 MB 左右，摄像头 ABI 包 16.5–17.4 MB。
+- 已完成并验证：OAuth/米家会话存储（Keystore）、MQTT 连接和 C700 事件（`19/1` 每分钟、真实 `8/10`）、事件目录/策略单测、手机页状态和设置、TV 设置、Aerial 右上角相机快捷图标（不占 Home 磁贴）打开多画面网格（默认摄像头直接打开，Back 回网格，单独 task 出现在最近任务）、PIP 事件标题/操作副标题/右上右下/小中大、弹窗在模拟器上覆盖桌面和普通 App、OK/Back/超时、重启后服务恢复、Aerial 引擎在索尼 BRAVIA VH21 上解出 C700 1920×1080 H.265 首帧。网格现已改为 2×2/3 列 16:9 卡片墙（TextureView + 圆角遮罩、在线/离线圆点、空位提示），同一时间只播上一次全屏打开的那台（没有则第一台可用摄像头），其余显示「按 OK 查看」，避免和其他播放器抢解码器；门铃不唤醒直接显示「离线」。全屏播放器无顶部黑条，相机名/实时分辨率/云台提示在右上角，返回键在左下角，底部声音/画质/云台按钮自动隐藏；从弹窗按 OK 进入的是同一个播放器，且用 `NEW_TASK|MULTIPLE_TASK` 单独开 task，返回回到下面的 App；从网格进入的播放器留在 camera task，返回回网格。4C 3.5K 已按 MIoT `ptz-camera` 加入电机模型，和 C700 一样走 CS2 四向 `ptz.step`（实际转动待真机确认）。索尼上调试包名为 `app.orchard.tv.probe`，桌面名「Aerial 摄像头」，不覆盖户主的 `app.orchard.tv` 2.21。
+- 模拟器没有米家账号/摄像头局域网时，debug 包可用 `am start -n <pkg>/app.orchard.tv.camera.engine.CameraHomeActivity --ez fake true` 打开三台假数据的网格；播放器用 `CameraStreamActivity --ez fake true`。release 忽略 fake，且不导出这两个 Activity。
+- 未验证/待做：首次 OAuth 授权码和米家密码/验证码登录（需要户主在手机页操作）、模拟器到摄像头局域网（QEMU NAT 不通）、真实哭声端到端、儿童/长辈/权限弹窗矩阵、24 小时浸泡、目标电视（小米/TCL）上的悬浮窗焦点。详细步骤见 [camera-alerts.md](camera-alerts.md)。
+
+## 系统屏保归属（2026-12-02，未发布）
+
+- 守护改为显式 opt-in：`GuardSetup.ensureEnabled` 只在 `guard_wanted` 为真时启用；`install.sh` 只在 Home 未落到 Aerial 的分支打开通知监听 / Sync 复活，并广播 `--ez guard true`。升级一次性迁移：无障碍列表里已有 Aerial 服务则保持启用。`keepScreensaver` 只认 `aerial_claims_saver`，`own_screensaver` 不再单独触发写回。
+- 屏保拥有者与内容拆开：删除 `ScreensaverMode.System`；旧值 `system` / `follow` / `wallpaper` 迁移为 `aerial`；设置页新增只读的「电视屏保」行，点击打开 `ACTION_DREAM_SETTINGS`。索尼 BRAVIA VH21 上确认了这个 intent 解析并打开 `com.android.tv.settings/.device.display.daydream.DaydreamActivity`；App 内这一行的界面没有在索尼上验证。有系统屏保页面时不再显示开始时间，Aerial 不在系统屏保时内容置灰；`systemOwnsTiming`（Aerial 是系统屏保 + 有计时 + dream 未失败）为真时不再自家计时、不再保持亮屏。
+- 验证：`testStandardDebugUnitTest` / `testGuardDebugUnitTest` 全过；`assembleStandardRelease` / `assembleGuardRelease` 通过；`tools/test_install.py` 12 项通过。安卓 16 的 Android TV 模拟器（sdk_google_atv64）上没有 `ACTION_DREAM_SETTINGS` 页面：设置页不显示拥有者行，仍显示开始时间，符合无系统屏保页面的分支；同一个模拟器上启动 Aerial 后无障碍列表仍为空、`WRITE_SECURE_SETTINGS` 未授予。
+- **未验证**：索尼真机上的新 UI（正式包需要 `local/` 里的签名密钥，当前工作区没有；probe 包被摄像头分支的构建占用，装上去的是 `2.21-probe-camera`；合并后包含这次屏保改动，但仍未在索尼上验证）；小米上的守护回归。
+- 测试时改过：索尼上把 Aerial 屏保类型在 `system` 与 `aerial` 之间切换过一次，已改回 `aerial`；系统屏保仍是 `app.orchard.tv/...AerialDream`。`-Pprobe` 覆盖过索尼上的测试包，随后摄像头分支又装回了它自己的 `2.21-probe-camera`；模拟器上的 `app.orchard.tv` 从 `2.21-camera` 更新成了这次的标准包。
 
 ## 现状（2026-11-27）
 

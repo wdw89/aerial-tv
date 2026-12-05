@@ -72,6 +72,11 @@ object GuardSetup {
     @Volatile private var shutdownRecheck = false
 
     private const val KEY_OWN_SCREENSAVER = "own_screensaver"
+    /** The owner or the install flow asked for Home Guard; false until then (see ensureEnabled). */
+    private const val KEY_GUARD_WANTED = "guard_wanted"
+    private const val KEY_GUARD_WANTED_MIGRATED = "guard_wanted_migrated"
+    /** The owner chose Aerial as the TV's screensaver, so keeping it in place is wanted. */
+    private const val KEY_AERIAL_CLAIMS_SAVER = "aerial_claims_saver"
     private const val KEY_HOME_IN_FRONT = "home_in_front"
     private const val KEY_HOME_IN_FRONT_AT = "home_in_front_at"
     private const val KEY_HOME_IN_FRONT_BOOT = "home_in_front_boot"
@@ -628,12 +633,79 @@ object GuardSetup {
     }
 
     /**
+     * Whether Home Guard is wanted. Only the install flow that found Home still on the stock
+     * launcher, or the owner in settings, sets this; holding WRITE_SECURE_SETTINGS alone does not.
+     */
+    fun guardWanted(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_GUARD_WANTED, false)
+
+    fun setGuardWanted(context: Context, on: Boolean) {
+        // An explicit choice wins over the one-time migration, which would otherwise infer it from
+        // a list the install flow has not written yet.
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_GUARD_WANTED, on)
+            .putBoolean(KEY_GUARD_WANTED_MIGRATED, true)
+            .commit()
+    }
+
+    /** Aerial was explicitly chosen as the TV's screensaver; only then does it keep that choice. */
+    fun aerialClaimsSaver(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_AERIAL_CLAIMS_SAVER, false)
+
+    fun setAerialClaimsSaver(context: Context, on: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_AERIAL_CLAIMS_SAVER, on).apply()
+    }
+
+    /**
+     * Takes Home Guard out of the accessibility list, leaving every other service. Used when the
+     * owner turns it off (ConfigReceiver --ez guard false), so it does not stay bound until the
+     * next reboot. Needs WRITE_SECURE_SETTINGS; without it nothing is written and the flag alone
+     * keeps it from being added back.
+     */
+    fun removeFromEnabledList(context: Context) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_SECURE_SETTINGS) != PackageManager.PERMISSION_GRANTED) return
+        val me = ComponentName(context, HomeGuardService::class.java).flattenToString()
+        val resolver = context.contentResolver
+        runCatching {
+            val others = Settings.Secure.getString(resolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
+                .split(':').filter { it.isNotBlank() && ComponentName.unflattenFromString(it)?.flattenToString() != me }
+            Settings.Secure.putString(resolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, others.joinToString(":"))
+            Log.i(TAG, "Home Guard turned off; taken out of the enabled list")
+        }.onFailure { Log.w(TAG, "could not take Home Guard out", it) }
+    }
+
+    /**
+     * One-time migration after 2.22. An install that already runs the guard (its service is in the
+     * accessibility list) keeps it; one that never enabled it, such as Aerial set as Home on a TV
+     * that accepts it, does not start it. An install that had claimed the system screensaver keeps
+     * keeping it, so a firmware that replaces the component is still answered.
+     */
+    fun migrateWanted(context: Context) {
+        if (!isUserUnlocked(context)) return
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (prefs.getBoolean(KEY_GUARD_WANTED_MIGRATED, false)) return
+        val me = ComponentName(context, HomeGuardService::class.java).flattenToString()
+        val listed = runCatching {
+            Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
+        }.getOrNull().orEmpty()
+        val running = listed.split(':').any { it.isNotBlank() && ComponentName.unflattenFromString(it)?.flattenToString() == me }
+        prefs.edit()
+            .putBoolean(KEY_GUARD_WANTED, running)
+            .putBoolean(KEY_AERIAL_CLAIMS_SAVER, prefs.getBoolean(KEY_OWN_SCREENSAVER, false))
+            .putBoolean(KEY_GUARD_WANTED_MIGRATED, true)
+            .commit()
+    }
+
+    /**
      * Whether Aerial owns the TV's system screensaver (tools/install.sh sets it when it writes
      * screensaver_components; tools/restore.sh clears it). TCL MT5879 writes its own screensaver
      * back on every boot, so Aerial puts itself back each time it starts.
      */
     fun setOwnScreensaver(context: Context, own: Boolean) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_OWN_SCREENSAVER, own).apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_OWN_SCREENSAVER, own)
+            .putBoolean(KEY_AERIAL_CLAIMS_SAVER, own)
+            .apply()
         if (own) keepScreensaver(context)
     }
 
@@ -646,10 +718,12 @@ object GuardSetup {
         val mine = ComponentName(context, AerialDream::class.java).flattenToString()
         // 1.6 and earlier: the class was OrchardDream, and install.sh had claimed the screensaver.
         val renamed = "${context.packageName}/${context.packageName}.dream.OrchardDream" in current
-        if (renamed) prefs.edit().putBoolean(KEY_OWN_SCREENSAVER, true).apply()
-        if (!prefs.getBoolean(KEY_OWN_SCREENSAVER, false) || current == mine) return
-        // "System" chosen in Personalize: the firmware's dream stays (screensaverModeChanged).
-        if (systemChosen(context)) return
+        if (renamed) prefs.edit()
+            .putBoolean(KEY_OWN_SCREENSAVER, true)
+            .putBoolean(KEY_AERIAL_CLAIMS_SAVER, true)
+            .apply()
+        // Only a choice the owner or the install flow made keeps Aerial in the system's place.
+        if (!prefs.getBoolean(KEY_AERIAL_CLAIMS_SAVER, false) || current == mine) return
         runCatching {
             Settings.Secure.putString(resolver, key, mine)
             Log.i(TAG, "the system screensaver was $current; put Aerial's back")
@@ -682,40 +756,15 @@ object GuardSetup {
         }.onFailure { Log.w(TAG, "could not change the system screensaver", it) }
     }
 
-    private fun systemChosen(context: Context) =
-        context.getSharedPreferences("wallpaper", Context.MODE_PRIVATE).getString("screensaver", null) == "system"
-
     /**
-     * The screensaver chosen in Personalize changed. "System" gives the TV's dream back to the one
-     * the firmware came with, where Aerial had taken it (TCL); any other choice takes it again.
+     * The screensaver content changed. The TV owns which screensaver is chosen, so this only keeps
+     * Aerial in place where the owner had claimed it (a firmware that writes its own back), and
+     * turns the system's off for "Never" while it is still Aerial's.
      */
     fun screensaverModeChanged(context: Context) {
         if (!isUserUnlocked(context)) return
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        if (!systemChosen(context)) {
-            keepScreensaver(context)
-            // "Never" switches the system's screensaver off only while it is Aerial's; coming back
-            // from "System" with "Never" still chosen does that again.
-            if (AerialSettings.screensaverMinutes == AerialSettings.NEVER) setSystemScreensaverOff(context, true)
-            return
-        }
-        val resolver = context.contentResolver
-        val mine = ComponentName(context, AerialDream::class.java).flattenToString()
-        val firmware = SystemScreensaver.firmwareDream(context)
-        // Aerial's dream in the system's place, set by the install's adb or by hand, though this
-        // install was never told it owns it (the APK put on alone): "System" left it there, so
-        // the TV kept a screensaver that was not its own (MiTV-MFTR0, issue #1609). Given back, and
-        // remembered as taken so that choosing Aerial's again puts it back.
-        if (firmware != null && Settings.Secure.getString(resolver, "screensaver_components").orEmpty() == mine) {
-            runCatching {
-                Settings.Secure.putString(resolver, "screensaver_components", firmware)
-                prefs.edit().putBoolean(KEY_OWN_SCREENSAVER, true).apply()
-                Log.i(TAG, "screensaver set to the system's; the dream is $firmware again")
-            }.onFailure { Log.w(TAG, "could not give the system screensaver back", it) }
-        }
-        // "Never" had switched the system's screensaver off; "System" wants it on, and the delay
-        // page shows the firmware's then (MiTV-MFTR0, issue #1609: it stayed off and never came).
-        setSystemScreensaverOff(context, false)
+        keepScreensaver(context)
+        if (AerialSettings.screensaverMinutes == AerialSettings.NEVER) setSystemScreensaverOff(context, true)
     }
 
     /**
@@ -830,10 +879,17 @@ object GuardSetup {
 
     fun ensureEnabled(context: Context): Boolean {
         ensureAdb(context)
-        watchEnabledList(context)
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_SECURE_SETTINGS) != PackageManager.PERMISSION_GRANTED) return false
+        // Boot receivers and config keep working without the guard; the screensaver claim is
+        // independent of it too (see setAerialClaimsSaver).
         restoreReceivers(context)
+        migrateWanted(context)
         keepScreensaver(context)
+        // Holding the permission is not a request: only the install flow or the owner turns the
+        // guard on. Before the user is unlocked the flag is not readable, and the guard is wanted
+        // after unlock anyway (its service is not direct-boot).
+        if (!isUserUnlocked(context) || !guardWanted(context)) return false
+        watchEnabledList(context)
         RevivalSync.ensure(context)
         ensureListenerBeforeNougat(context)
         if (standingOut(context)) { watchScreenOn(context); return false }

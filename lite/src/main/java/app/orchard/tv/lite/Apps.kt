@@ -54,6 +54,9 @@ class AppEntry(
 /** Kept for the full app's LayoutStore, which Lite shares: Lite pins no inputs, so no key has it. */
 const val SOURCE_KEY_PREFIX = "input:"
 
+/** Kept for the full app's LayoutStore, which Lite shares: Lite has no camera tiles. */
+const val CAMERA_KEY_PREFIX = "camera:"
+
 /** A folder's tile, its picture made from the apps in it. */
 fun folderEntry(folder: Folder, tile: Bitmap): AppEntry =
     AppEntry(folder.key, folder.name, ComponentName("folder", folder.id), leanback = false, removable = false, tile = tile, folder = folder)
