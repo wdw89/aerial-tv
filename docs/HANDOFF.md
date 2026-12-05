@@ -14,6 +14,15 @@
 - **没有验证**：小米 / TCL 真机；Android 5–9 的存储权限和直接写目录；Android 10/11 的 MediaStore；图片预览（模拟器最后没截到）；电视上的删除确认和新的刷新/允许存储焦点路径；手机浏览器里实际点上传（只用 curl 调了接口）；安装器走完安装。
 - 注意：卸载重装后，旧安装写进 `Download/Aerial` 的文件仍在公共目录，但新安装不再拥有它们（Android 10+；5–9 的 `files` 偏好也随卸载清掉），Files 页列不出来；电视自带的文件管理器仍能打开/删除。重装后要重新传。
 
+## 未发布：上游 2.24 的音量/网络刷新竞态（2026-12-06，X95EK 相关）
+
+- 从 `origin/main` 2.24 cherry-pick 两条到本地 `main`：
+  - `50ccdf6`（本地 `c64e6fb`）：`HomeViewModel.refreshSystem` 不再在慢读之前读音量；`refreshPanel` 打开控制中心时也重读音量。报告机型是 Sony BRAVIA VH21（Android 12，#1530），X95EK 同代，按通用竞态处理。
+  - `389d962`（本地 `6ee0b10`）：同一个 `refreshSystem` 里网络也改到慢读之后赋值；报告机型是小米 4A（#1889），但和上一条是同一段代码。
+- 跳过 `a3009e1`（Sony KD-65X9088H 把 U 盘做成内部存储后应用不出现，#1829）；X95EK 不用 adopted storage。其余 2.22–2.24 是 XGIMI / VIMGO / JMGO / TCL / 小米 / 海信 / 创维 / 华为等其他机型兼容和文档，未合。
+- 验证：standard / guard / standardCamera / guardCamera 和 Lite release 构建、lintVital，standard 单测通过。X95EK 真机没上机。本地仍是 2.21（170）、Lite 1.43（45）；上游 2.24 是 180、Lite 1.46（48）。
+- 构建 camera flavor 时新 worktree 需要本机 `app/libs/mxiangbridge.aar`（gitignore，来自主工作区；未提交）。
+
 ## 摄像头提醒（2026-11-29，已合入 main，真机验证进行中）
 
 - 已合入 `main`（`d042810`）；设置页已并入两栏 Personalize 的「摄像头提醒」页，入口是 Aerial 右上角相机图标。

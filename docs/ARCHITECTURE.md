@@ -314,6 +314,7 @@ NanoHTTPD 监听 8790 端口，路径前缀是 8 位随机令牌（每次打开�
 - 移动模式下点某个磁贴把 App 移到那里，点这个 App 本身或空白处完成。提示文字按 `Configuration.touchscreen` 显示带触屏的版本。
 - 音量、亮度滑块：左右拖动按步数调（音量按最大值分步，亮度 20 步）。小米 MFTR0 接 HDMI ARC 功放时，音量每一步都要等功放回应，快速拖动会丢步。
 - 外接音响掌握音量（索尼 + eARC 回音壁的「系统音频控制」）：每一步被转成 CEC 音量键，`STREAM_MUSIC` 停在原值。`SystemProbe.adjustVolume` 前后各读一次，连续两步「不在两端、没静音、数值没变」（`stuckStep`，单测 `ExternalVolumeTest`）就标成 `external`，音量行不画进度、写「由音响控制」，步进照发；哪一步动了就恢复。诊断 `volume_external=`（#1562）。
+- 状态读取（`HomeViewModel.refreshSystem`）：信号源、首页状态、亮度在后台读；网络和音量在赋值的那一刻在主线程读。原来先在后台读、等慢的几项读完才赋值，中间广播或回调设的新值会被旧值盖掉：索尼 VH21 开机后图标一直静音（系统早已 `Muted: false`，#1530），小米 4A 安卓 6 插网线开机一直显示 Wi-Fi 禁用（#1889）。控制中心打开时和开着时每 3 秒（`refreshPanel`）也重读音量。
 - `MainActivity.dispatchTouchEvent` 重置空闲计时；屏保显示时，这次触摸从按下到抬起只用来关屏保。
 
 ## 桌面接管（guard/）
