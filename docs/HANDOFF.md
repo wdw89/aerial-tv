@@ -2,8 +2,9 @@
 
 写给接手 Aerial 的人或 AI。先读这份，再读 [ARCHITECTURE.md](ARCHITECTURE.md) 和 [devices/](devices/)。
 
-## 摄像头提醒（2026-11-29，进行中）
+## 摄像头提醒（2026-11-29，已合入 main，真机验证进行中）
 
+- 已合入 `main`（`d042810`）；设置页已并入两栏 Personalize 的「摄像头提醒」页，入口是 Aerial 右上角相机图标。
 - 新增 `standardCamera`/`guardCamera` flavor（minSdk 26）和 `camera/` 下的 Go bridge；普通 `standard`/`guard` 不打包 AAR/Paho，仍 3.1 MB 左右，摄像头 ABI 包 16.5–17.4 MB。
 - 已完成并验证：OAuth/米家会话存储（Keystore）、MQTT 连接和 C700 事件（`19/1` 每分钟、真实 `8/10`）、事件目录/策略单测、手机页状态和设置、TV 设置、Aerial 右上角相机快捷图标（不占 Home 磁贴）打开多画面网格（默认摄像头直接打开，Back 回网格，单独 task 出现在最近任务）、PIP 事件标题/操作副标题/右上右下/小中大、弹窗在模拟器上覆盖桌面和普通 App、OK/Back/超时、重启后服务恢复、Aerial 引擎在索尼 BRAVIA VH21 上解出 C700 1920×1080 H.265 首帧。网格现已改为 2×2/3 列 16:9 卡片墙（TextureView + 圆角遮罩、在线/离线圆点、空位提示），同一时间只播上一次全屏打开的那台（没有则第一台可用摄像头），其余显示「按 OK 查看」，避免和其他播放器抢解码器；门铃不唤醒直接显示「离线」。全屏播放器无顶部黑条，相机名/实时分辨率/云台提示在右上角，返回键在左下角，底部声音/画质/云台按钮自动隐藏；从弹窗按 OK 进入的是同一个播放器，且用 `NEW_TASK|MULTIPLE_TASK` 单独开 task，返回回到下面的 App；从网格进入的播放器留在 camera task，返回回网格。4C 3.5K 已按 MIoT `ptz-camera` 加入电机模型，和 C700 一样走 CS2 四向 `ptz.step`（实际转动待真机确认）。索尼上调试包名为 `app.orchard.tv.probe`，桌面名「Aerial 摄像头」，不覆盖户主的 `app.orchard.tv` 2.21。
 - 模拟器没有米家账号/摄像头局域网时，debug 包可用 `am start -n <pkg>/app.orchard.tv.camera.engine.CameraHomeActivity --ez fake true` 打开三台假数据的网格；播放器用 `CameraStreamActivity --ez fake true`。release 忽略 fake，且不导出这两个 Activity。
