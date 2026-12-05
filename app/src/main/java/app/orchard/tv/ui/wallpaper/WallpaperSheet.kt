@@ -20,6 +20,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -72,6 +73,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import app.orchard.tv.BuildConfig
@@ -260,7 +262,7 @@ fun WallpaperSheet(
 
 @Composable
 private fun WallpaperSettings() {
-    WallpaperRows()
+    WallpaperGrid()
     // Only for the owner's videos: whether keys stop them. The aerial films always move.
     if (Wallpapers.isVideo()) Group { note ->
         Choices(
@@ -617,7 +619,7 @@ private fun RailItem(
  * choice. The focused card's note is under the row, as under a group of settings.
  */
 @Composable
-private fun WallpaperRows() {
+private fun WallpaperGrid() {
     val items = Wallpapers.items
     val selected = Wallpapers.selectedId
     val dailyTitle = stringResource(R.string.wp_daily_latest)
@@ -643,27 +645,28 @@ private fun WallpaperRows() {
         }
     }
     var note by remember { mutableStateOf<String?>(null) }
-    // A row clips to its bounds, and the focused card grows by 8%: room on the left for that,
-    // with the row moved back by as much so the cards still line up with the titles.
-    LazyRow(
-        modifier = Modifier.offset(x = (-10).dp).drawWithContent {
-            // Keep the cards out of the phone column on old GPUs (#557), independently of the
-            // scroll layer's clip. Leave vertical room for the focused card's 8% zoom.
-            val focusRoom = 16.dp.toPx()
-            clipRect(top = -focusRoom, bottom = size.height + focusRoom) {
-                this@drawWithContent.drawContent()
-            }
-        },
-        horizontalArrangement = Arrangement.spacedBy(18.dp),
-        contentPadding = PaddingValues(start = 14.dp, end = 24.dp, top = 6.dp, bottom = 4.dp),
-    ) {
-        items(list, key = { it.id }) { wp ->
-            val hint = wallpaperNote(wp)
-            WallpaperCard(wp, null, onFocused = { note = hint })
-        }
-    }
-    Box(Modifier.height(42.dp).padding(start = 4.dp, top = 8.dp)) {
+    // The focused card's note stays above the grid, where it is visible while the focus moves
+    // through the rows instead of sitting below the last row.
+    Box(Modifier.fillMaxWidth().height(42.dp).padding(start = 4.dp)) {
         note?.let { BasicText(it, style = Type.Caption.copy(color = Palette.TertiaryLabel), maxLines = 2, overflow = TextOverflow.Ellipsis) }
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val gap = 18.dp
+        val columns = 3
+        val cardW = (maxWidth - gap * (columns - 1).toFloat()) / columns
+        val cardH = cardW * (94f / 168f)
+        Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+            list.chunked(columns).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    row.forEach { wp ->
+                        val hint = wallpaperNote(wp)
+                        WallpaperCard(wp, null, cardW, cardH, onFocused = { note = hint })
+                    }
+                    // Keep the last row's cards the same size as the others.
+                    repeat(columns - row.size) { Spacer(Modifier.width(cardW)) }
+                }
+            }
+        }
     }
 }
 
@@ -685,7 +688,13 @@ private fun wallpaperNote(wp: Wallpaper): String? = when {
 private val CardCorner = 12.dp
 
 @Composable
-private fun WallpaperCard(wp: Wallpaper, focusRequester: FocusRequester?, onFocused: () -> Unit) {
+private fun WallpaperCard(
+    wp: Wallpaper,
+    focusRequester: FocusRequester?,
+    cardW: Dp = 168.dp,
+    cardH: Dp = 94.dp,
+    onFocused: () -> Unit,
+) {
     val selected = Wallpapers.selectedId == wp.id
     // A moving wallpaper's card is made again when the frame it stopped on changes, also while the
     // sheet is open: the film stopped as the sheet opened is decoded seconds later (Xiaomi MiTV-MFTR0).
@@ -693,20 +702,20 @@ private fun WallpaperCard(wp: Wallpaper, focusRequester: FocusRequester?, onFocu
     // The picture is cut to the card's continuous outline once, at the size it is drawn, so the
     // card is one image draw and nothing is clipped (see SmoothCorners.kt).
     val density = LocalDensity.current
-    val cardW = with(density) { 168.dp.roundToPx() }
-    val cardH = with(density) { 94.dp.roundToPx() }
+    val widthPx = with(density) { cardW.roundToPx() }
+    val heightPx = with(density) { cardH.roundToPx() }
     val corner = with(density) { CardCorner.toPx() }
-    val thumb by produceState<ImageBitmap?>(null, wp.id, Wallpapers.items, picture, cardW, cardH) {
+    val thumb by produceState<ImageBitmap?>(null, wp.id, Wallpapers.items, picture, widthPx, heightPx) {
         value = withContext(Dispatchers.Default) {
-            Wallpapers.thumbnail(wp.id)?.let { smoothCut(it, cardW, cardH, corner).asImageBitmap() }
+            Wallpapers.thumbnail(wp.id)?.let { smoothCut(it, widthPx, heightPx, corner).asImageBitmap() }
         }
     }
     Pressable(onClick = { Wallpapers.select(wp.id) }, focusRequester = focusRequester, focusedScale = 1.08f) { state ->
         LaunchedEffect(state.focused) { if (state.focused) onFocused() }
-        Column(Modifier.width(168.dp)) {
+        Column(Modifier.width(cardW)) {
             Box(
                 Modifier
-                    .size(168.dp, 94.dp)
+                    .size(cardW, cardH)
                     .smoothBackground(if (thumb == null) Palette.Fill else Color.Transparent, CardCorner)
                     .smoothBorder(
                         if (state.focused || selected) 3.dp else 1.dp,
