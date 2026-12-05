@@ -2,6 +2,12 @@ package app.orchard.tv.ui.wallpaper
 
 import android.os.Build
 import androidx.activity.compose.BackHandler
+import android.content.Intent
+import android.provider.Settings
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.orchard.tv.system.SystemProbe
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.MutableTransitionState
@@ -401,19 +407,54 @@ private fun ScreensaverSettings(onStartScreensaver: () -> Unit) {
         // The note is the focused chip's (the chosen one's on "Start Now"), issue #1782.
         var focusedMode by remember { mutableStateOf<ScreensaverMode?>(null) }
         val mode = focusedMode ?: Wallpapers.screensaver
+        // Whether Aerial is the TV's screensaver is a system setting: read it again
+        // when the owner comes back from the TV's page.
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        var tvIsAerial by remember { mutableStateOf(SystemScreensaver.isAerials(context)) }
+        var tvOwnsTiming by remember { mutableStateOf(SystemScreensaver.systemOwnsTiming(context)) }
+        val hasPicker = remember { SystemScreensaver.hasSaverPicker(context) }
+        DisposableEffect(lifecycle) {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) {
+                    tvIsAerial = SystemScreensaver.isAerials(context)
+                    tvOwnsTiming = SystemScreensaver.systemOwnsTiming(context)
+                }
+            }
+            lifecycle.addObserver(observer)
+            onDispose { lifecycle.removeObserver(observer) }
+        }
+        // Content can only be chosen once the TV shows Aerial. On a TV without the
+        // picker, Aerial's own timer is the only one, so the content applies at once.
+        val contentEnabled = tvIsAerial || !hasPicker
+        if (hasPicker) SettingRow(
+            R.string.ss_shown_by,
+            stringResource(if (tvIsAerial) R.string.ss_shown_by_on else R.string.ss_shown_by_off),
+            note, first = true,
+        ) {
+            Chip(stringResource(R.string.ss_aerial), on = tvIsAerial) {
+                val page = SystemProbe.screensaverSettingsIntent(context)
+                    ?: Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                SystemProbe.startSettingsIntent(context, page)
+            }
+        }
         SettingRow(
             R.string.ss_kind,
             when {
+                !contentEnabled -> stringResource(R.string.ss_kind_waiting)
                 mode == ScreensaverMode.Videos -> stringResource(R.string.ss_videos_hint)
-                mode == ScreensaverMode.System -> stringResource(R.string.ss_system_hint)
                 mode == ScreensaverMode.Sleep -> stringResource(R.string.ss_sleep_hint)
-                // Following the wallpaper is what the chosen mode does until one is picked.
-                mode == Wallpapers.screensaver && Wallpapers.screensaverFollows -> stringResource(R.string.ss_follow_hint)
                 AerialSettings.backStartsScreensaver -> stringResource(R.string.ss_back_hint)
                 else -> null
             },
-            note, first = true,
-        ) { ScreensaverChoice(onStartScreensaver, onFocusMode = { focusedMode = it }) }
+            note, first = !hasPicker,
+        ) {
+            ScreensaverChoice(
+                onStartScreensaver,
+                contentEnabled = contentEnabled,
+                systemTiming = tvOwnsTiming,
+                onFocusMode = { focusedMode = it },
+            )
+        }
         // Only the qualities this TV can play; a 1080p-only TV has nothing to choose.
         val qualities = remember { AerialFormats.supported(context) }
         if (qualities.size > 1) {
@@ -444,20 +485,9 @@ private fun ScreensaverSettings(onStartScreensaver: () -> Unit) {
             listOf(true to R.string.st_on, false to R.string.st_off),
             AerialSettings.screensaverCaption, AerialSettings::chooseScreensaverCaption,
         )
-        // The firmware's screensaver starts on the firmware's timer: Aerial's delay
-        // did nothing there, and Xiaomi's 1 minute came before the 5 chosen (issue #675).
-        if (Wallpapers.screensaver == ScreensaverMode.System) SettingRow(R.string.ss_delay, null, note) {
-            val delay = remember { SystemScreensaver.firmwareDelayMs(context) }
-            BasicText(
-                when {
-                    delay == null -> stringResource(R.string.ss_delay_system)
-                    delay == 0L -> stringResource(R.string.ss_delay_system_off)
-                    else -> stringResource(R.string.ss_delay_system_minutes, ((delay + 30_000) / 60_000).coerceAtLeast(1).toInt())
-                },
-                style = Type.Body.copy(color = Palette.SecondaryLabel),
-                modifier = Modifier.padding(end = 8.dp),
-            )
-        } else Choices(
+        // The TV's own page sets the time while it shows Aerial; Aerial's timer would
+        // only start it early (see MainActivity.restartIdleTimer).
+        if (!tvOwnsTiming) Choices(
             R.string.ss_delay, null, note,
             AerialSettings.screensaverChoices.map {
                 it to if (it == AerialSettings.NEVER) stringResource(R.string.ss_never) else stringResource(R.string.ss_minutes, it)
@@ -910,11 +940,12 @@ private fun Chip(
     compact: Boolean = false,
     rowStart: Boolean = false,
     rowEnd: Boolean = false,
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     val rail = LocalRailFocus.current
     Pressable(
-        onClick = onClick, focusedScale = 1.06f,
+        onClick = { if (enabled) onClick() }, focusedScale = 1.06f,
         modifier = Modifier.focusProperties {
             if (rowStart) left = rail ?: FocusRequester.Cancel
             if (rowEnd) right = FocusRequester.Cancel
@@ -923,13 +954,18 @@ private fun Chip(
         if (onFocused != null) LaunchedEffect(state.focused) { if (state.focused) onFocused() }
         val bg by animateColorAsState(
             when {
+                !enabled -> Palette.Fill
                 state.focused -> Palette.Focus
                 on -> Palette.FillStrong
                 else -> Palette.Fill
             },
             tween(140, easing = Motion.EaseOut), label = "chip-bg",
         )
-        val fg = if (state.focused) Palette.OnFocus else Palette.Label
+        val fg = when {
+            !enabled -> Palette.Label.copy(alpha = 0.38f)
+            state.focused -> Palette.OnFocus
+            else -> Palette.Label
+        }
         Row(
             Modifier.clip(RoundedCornerShape(50)).drawBehind { drawRect(bg) }.height(40.dp).padding(horizontal = if (compact) 15.dp else 20.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -966,15 +1002,21 @@ private fun ActionChip(label: String, glyph: Glyph, onClick: () -> Unit, focusRe
 }
 
 @Composable
-private fun ScreensaverChoice(onStart: () -> Unit, onFocusMode: (ScreensaverMode?) -> Unit) {
-    // Standby only where the guard can put the TV to sleep (issue #1436), or still chosen.
-    val sleep = remember { HomeGuardService.canSleep } || Wallpapers.screensaver == ScreensaverMode.Sleep
+private fun ScreensaverChoice(
+    onStart: () -> Unit,
+    contentEnabled: Boolean,
+    systemTiming: Boolean,
+    onFocusMode: (ScreensaverMode?) -> Unit,
+) {
+    // Standby only where the guard can put the TV to sleep (issue #1436), or still chosen. While
+    // the TV owns the screensaver, its own page offers sleep and the time, so Aerial does not.
+    val canSleep = remember { HomeGuardService.canSleep }
+    val sleep = (canSleep && !systemTiming) || Wallpapers.screensaver == ScreensaverMode.Sleep
     val modes = listOf(
         ScreensaverMode.Aerial to R.string.ss_aerial,
         ScreensaverMode.Photos to R.string.ss_photos,
         ScreensaverMode.Clock to R.string.ss_clock,
         ScreensaverMode.Videos to R.string.ss_videos,
-        ScreensaverMode.System to R.string.ss_system,
     ).let { if (sleep) it + (ScreensaverMode.Sleep to R.string.ss_sleep) else it }
     val hasStart = Wallpapers.screensaver != ScreensaverMode.Sleep
     // The choice first, then the action that tries it.
@@ -985,6 +1027,7 @@ private fun ScreensaverChoice(onStart: () -> Unit, onFocusMode: (ScreensaverMode
                 stringResource(label), on = Wallpapers.screensaver == mode, compact = sleep,
                 onFocused = { onFocusMode(mode) },
                 rowStart = index == 0, rowEnd = !hasStart && index == modes.lastIndex,
+                enabled = contentEnabled,
             ) { Wallpapers.chooseScreensaver(mode) }
         }
         if (!sleep) Spacer(Modifier.width(6.dp))

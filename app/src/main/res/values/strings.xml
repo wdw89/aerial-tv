@@ -98,8 +98,11 @@
     <string name="wp_photo_note">Your photo. Scan the code on the right to send more from your phone.</string>
     <string name="wp_auto_note">Light taken from the selected app\'s artwork.</string>
     <string name="wp_screensaver">Screensaver</string>
-    <string name="ss_follow_hint">Not chosen yet, so it follows the wallpaper: aerial films with the aerial wallpaper, photos with a picture, starting from that picture. Choose one to keep it.</string>
     <string name="ss_aerial">Aerial</string>
+    <string name="ss_shown_by">TV Screensaver</string>
+    <string name="ss_shown_by_on">The TV decides when it starts; the content below is what it shows.</string>
+    <string name="ss_shown_by_off">Choose Aerial in the TV\'s screensaver settings; the content below is what it will show.</string>
+    <string name="ss_kind_waiting">Choose Aerial in the TV\'s screensaver settings first.</string>
     <string name="ss_photos">Photos</string>
     <string name="ss_clock">Clock</string>
     <string name="wp_phone_title">Set up from a phone or computer</string>
@@ -111,9 +114,6 @@
     <string name="ss_delay">Start after</string>
     <string name="ss_minutes">%d min</string>
     <string name="ss_never">Never</string>
-    <string name="ss_delay_system">Follows the TV</string>
-    <string name="ss_delay_system_off">Follows the TV · off</string>
-    <string name="ss_delay_system_minutes">Follows the TV · %d min</string>
     <string name="ss_back_hint">Tip: press Back on the top row of Home to start the screensaver.</string>
     <string name="ss_back">Back Button</string>
     <string name="ss_back_on">Starts It</string>
@@ -261,8 +261,6 @@
     <string name="tile_kids">Kids</string>
     <string name="ss_videos">Videos</string>
     <string name="ss_videos_hint">Add MP4 or MOV films from the phone page. Plays offline; photos are shown when no film can play.</string>
-    <string name="ss_system">System</string>
-    <string name="ss_system_hint">The TV\'s own screensaver, as it came with the TV (Xiaomi\'s pictures, for one). Aerial shows none of its own.</string>
     <string name="wp_videos_note">Your own videos, sent from the phone, silent and one after another. They move like the aerial films and stop on the frame showing.</string>
     <string name="wp_videos_rotate">My Videos, In Turn</string>
     <string name="wp_video_note">Your own video, sent from the phone, silent and on a loop. It moves like the aerial films and stops on the frame showing.</string>

@@ -138,7 +138,7 @@ fun Screensaver(visible: Boolean, apps: List<AppEntry>, now: LocalDateTime, skip
                     },
                 )
                 ScreensaverMode.Photos -> PhotoSaver(now, skips.steps, remember { Wallpapers.screensaverPicture() })
-                ScreensaverMode.Clock, ScreensaverMode.System, ScreensaverMode.Sleep -> ClockSaver(apps, now)
+                ScreensaverMode.Clock, ScreensaverMode.Sleep -> ClockSaver(apps, now)
                 ScreensaverMode.Videos -> if (videosFailed) PhotoSaver(now, skips.steps) else VideoSaver(skips.steps, leaving = !visible, onUnavailable = { videosFailed = true })
             }
         }
@@ -525,7 +525,7 @@ private fun AerialSaver(
             override fun onRenderedFirstFrame() {
                 if (!playing) {
                     DiagLog.i("first frame of ${player.currentMediaItem?.mediaId} after ${SystemClock.elapsedRealtime() - opened} ms")
-                    SystemScreensaver.dreamFirstFrame()?.let { MainActivity.dreamShowedAfter(context, it) }
+                    SystemScreensaver.dreamFirstFrame()?.let { SystemScreensaver.dreamShowedAfter(context, it) }
                 }
                 playing = true
                 shownAny = true

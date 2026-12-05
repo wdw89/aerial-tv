@@ -97,8 +97,11 @@
     <string name="wp_photo_note">你的照片。用手机扫右边的二维码可以继续添加。</string>
     <string name="wp_auto_note">取所选 App 图片里的颜色做背景。</string>
     <string name="wp_screensaver">屏幕保护程序</string>
-    <string name="ss_follow_hint">还没选过，跟随壁纸：航拍壁纸配航拍，其他壁纸配照片，并从这张壁纸开始。选一个就固定下来。</string>
     <string name="ss_aerial">航拍</string>
+    <string name="ss_shown_by">电视屏保</string>
+    <string name="ss_shown_by_on">开始时间由电视决定；下面是它显示的内容。</string>
+    <string name="ss_shown_by_off">在电视的屏保设置里选择 Aerial；下面是它将显示的内容。</string>
+    <string name="ss_kind_waiting">先在电视的屏保设置里选择 Aerial。</string>
     <string name="ss_photos">照片</string>
     <string name="ss_clock">时钟</string>
     <string name="wp_phone_title">用手机或电脑设置</string>
@@ -110,9 +113,6 @@
     <string name="ss_delay">开始时间</string>
     <string name="ss_minutes">%d 分钟</string>
     <string name="ss_never">从不</string>
-    <string name="ss_delay_system">跟随系统</string>
-    <string name="ss_delay_system_off">跟随系统 · 已关闭</string>
-    <string name="ss_delay_system_minutes">跟随系统 · %d 分钟</string>
     <string name="ss_back_hint">提示：在主页第一行按返回键，也可以立即开始屏保。</string>
     <string name="ss_back">返回键</string>
     <string name="ss_back_on">开始屏保</string>
@@ -260,8 +260,6 @@
     <string name="tile_kids">儿童</string>
     <string name="ss_videos">视频</string>
     <string name="ss_videos_hint">扫码从手机添加 MP4 或 MOV 视频，离线轮播；没有可播放的视频时显示照片。</string>
-    <string name="ss_system">系统内置</string>
-    <string name="ss_system_hint">用电视自带的屏保（比如小米的那些画面），Aerial 不再显示自己的屏保。</string>
     <string name="wp_videos_note">你从手机发来的视频，静音、一个接一个播放。和航拍一样会动，按键时停在当前画面。</string>
     <string name="wp_videos_rotate">我的视频 · 轮播</string>
     <string name="wp_video_note">你从手机发来的这个视频，静音、循环播放。和航拍一样会动，按键时停在当前画面。</string>

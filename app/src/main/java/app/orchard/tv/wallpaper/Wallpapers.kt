@@ -47,9 +47,12 @@ data class Wallpaper(
     val caption: String? = null,
 )
 
-/** System: none of Aerial's; the TV's own screensaver starts as the firmware has it (SystemScreensaver). */
+/**
+ * What the screensaver shows. Who shows it (Aerial or the TV's own) is a system setting, not a
+ * mode: see SystemScreensaver. [System] was a content type before 2.22 and is read as [Aerial].
+ */
 enum class ScreensaverMode(val key: String) {
-    Aerial("aerial"), Photos("photos"), Clock("clock"), Videos("videos"), System("system"),
+    Aerial("aerial"), Photos("photos"), Clock("clock"), Videos("videos"),
 
     /**
      * No screensaver: when the time comes the TV goes to sleep, through the guard
@@ -61,6 +64,28 @@ enum class ScreensaverMode(val key: String) {
     companion object {
         fun of(key: String?) = entries.firstOrNull { it.key == key } ?: Aerial
     }
+}
+
+/**
+ * The screensaver a stored value means. "system" (the TV's own saver, offered before 2.22),
+ * "follow" and "wallpaper" (follow the wallpaper, the fresh-install default before 2.22) all mean
+ * aerial films now: the TV chooses the saver, and Aerial shows films unless the owner picks another
+ * content type.
+ */
+internal fun storedScreensaver(key: String?): ScreensaverMode = when (key) {
+    null, "system", "follow", "wallpaper" -> ScreensaverMode.Aerial
+    else -> ScreensaverMode.of(key)
+}
+
+/**
+ * Reads the stored screensaver and rewrites a value from before 2.22 once, so the migration runs
+ * only on the first start after the update.
+ */
+internal fun readStoredScreensaver(prefs: android.content.SharedPreferences): ScreensaverMode {
+    val stored = prefs.getString("screensaver", null)
+    val mode = storedScreensaver(stored)
+    if (stored != null && stored != mode.key) prefs.edit().putString("screensaver", mode.key).apply()
+    return mode
 }
 
 /**
@@ -98,7 +123,6 @@ object Wallpapers {
     const val SOURCE_PREFIX = "source:"
     /** The picture under a TV input's, for the glass and while the input has nothing to show. */
     private const val SOURCE_PICTURE = "hills_night"
-    private const val FOLLOW = "follow"
     private const val DEFAULT_FALLBACK = "grad:aurora"
 
     /** Let go this close to where the picture was taken: the film did not move on from it. */
@@ -123,20 +147,11 @@ object Wallpapers {
 
     var items by mutableStateOf<List<Wallpaper>>(emptyList()); private set
     var selectedId by mutableStateOf(LATEST_DAILY); private set
-    /** The screensaver the owner chose; null while it follows the wallpaper ([screensaver]). */
-    private var chosenScreensaver by mutableStateOf<ScreensaverMode?>(ScreensaverMode.Aerial)
+    /** The screensaver content the owner chose; aerial films until they pick another. */
+    private var chosenScreensaver by mutableStateOf(ScreensaverMode.Aerial)
 
-    /**
-     * The screensaver in effect. Until one is chosen it follows the wallpaper: aerial films with the
-     * aerial wallpaper (and in "Follow App", which has no picture), photos with a picture, starting
-     * from that picture.
-     */
-    val screensaver: ScreensaverMode
-        get() = chosenScreensaver ?: when {
-            isVideo(selectedId) -> ScreensaverMode.Videos
-            selectedId == LIVE || selectedId == AUTO || isSource(selectedId) -> ScreensaverMode.Aerial
-            else -> ScreensaverMode.Photos
-        }
+    /** The screensaver content in effect. Whether the TV or Aerial shows it is a system setting. */
+    val screensaver: ScreensaverMode get() = chosenScreensaver
 
     /** A wallpaper that moves behind Home (aerial films, the owner's videos), with a frame as its picture. */
     fun moves(id: String = selectedId) = id == LIVE || isVideo(id)
@@ -167,9 +182,6 @@ object Wallpapers {
 
     /** The TV input whose picture is the wallpaper, or null. */
     val sourceInput: String? get() = selectedId.takeIf(::isSource)?.removePrefix(SOURCE_PREFIX)
-
-    /** No screensaver chosen: it follows the wallpaper. */
-    val screensaverFollows: Boolean get() = chosenScreensaver == null
 
     /** The home backdrop for the selection, shading baked in; null while loading or in Auto. */
     var backdrop by mutableStateOf<ImageBitmap?>(null); private set
@@ -212,12 +224,7 @@ object Wallpapers {
         selectedId = (prefs.getString("selected", LATEST_DAILY) ?: LATEST_DAILY)
             // A built-in wallpaper from before the Mac-style set: its nearest one now.
             .let { if (it.startsWith("grad:")) "grad:" + Gradients.currentKey(it.removePrefix("grad:")) else it }
-        chosenScreensaver = when (val key = prefs.getString("screensaver", null)) {
-            null -> firstScreensaver()
-            // "wallpaper" was a fourth kind in test builds of 1.38, for what following now is.
-            FOLLOW, "wallpaper" -> null
-            else -> ScreensaverMode.of(key)
-        }
+        chosenScreensaver = readStoredScreensaver(prefs)
         rebuildList()
         loadBaked()
         rebuildBackdrop()
@@ -267,19 +274,6 @@ object Wallpapers {
         selectedId = id
         prefs.edit { putString("selected", id) }
         rebuildBackdrop()
-    }
-
-    /**
-     * A new install's screensaver follows the wallpaper. One that was already in use when that came
-     * (1.38) keeps what it showed, aerial films, until the owner chooses. Kept either way, so it
-     * does not change with a later update.
-     */
-    private fun firstScreensaver(): ScreensaverMode? {
-        val fresh = runCatching {
-            app.packageManager.getPackageInfo(app.packageName, 0).let { it.firstInstallTime == it.lastUpdateTime }
-        }.getOrDefault(false)
-        prefs.edit { putString("screensaver", if (fresh) FOLLOW else ScreensaverMode.Aerial.key) }
-        return if (fresh) null else ScreensaverMode.Aerial
     }
 
     /** The wallpaper's picture, when the photo screensaver starts from it: a picture wallpaper, not the aerial one. */

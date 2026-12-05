@@ -90,8 +90,11 @@
     <string name="wp_photo_note">Сіздің фотоңыз. Телефоннан тағы жіберу үшін оң жақтағы кодты сканерлеңіз.</string>
     <string name="wp_auto_note">Жарық таңдалған қолданбаның суретінен алынады.</string>
     <string name="wp_screensaver">Экран қорғаушы</string>
-    <string name="ss_follow_hint">Әлі таңдалмаған, сондықтан түсқағазға ілеседі: аэрожиын түсқағазымен аэрожиын, сурет түсқағазымен фотолар, сол суреттен бастап. Бекіту үшін біреуін таңдаңыз.</string>
     <string name="ss_aerial">Аэрожиын</string>
+    <string name="ss_shown_by">Теледидар экран сақтағышы</string>
+    <string name="ss_shown_by_on">Оның қашан қосылатынын теледидар шешеді; төменде ол көрсететін мазмұн.</string>
+    <string name="ss_shown_by_off">Теледидардың экран сақтағыш параметрлерінде Aerial таңдаңыз; төменде ол көрсететін мазмұн.</string>
+    <string name="ss_kind_waiting">Алдымен теледидардың экран сақтағыш параметрлерінде Aerial таңдаңыз.</string>
     <string name="ss_photos">Фотолар</string>
     <string name="ss_clock">Сағат</string>
     <string name="wp_phone_title">Телефоннан немесе компьютерден баптау</string>
@@ -103,9 +106,6 @@
     <string name="ss_delay">Бастау уақыты</string>
     <string name="ss_minutes">%d мин</string>
     <string name="ss_never">Ешқашан</string>
-    <string name="ss_delay_system">Жүйе бойынша</string>
-    <string name="ss_delay_system_off">Жүйе бойынша · өшірулі</string>
-    <string name="ss_delay_system_minutes">Жүйе бойынша · %d мин</string>
     <string name="ss_back_hint">Кеңес: экран қорғауышты бастау үшін басты экранның жоғарғы қатарында «Артқа» түймесін басыңыз.</string>
     <string name="ss_back">«Артқа» түймесі</string>
     <string name="ss_back_on">Бастайды</string>
@@ -253,8 +253,6 @@
     <string name="tile_kids">Балаларға</string>
     <string name="ss_videos">Бейне</string>
     <string name="ss_videos_hint">Телефон бетінен MP4 немесе MOV қосыңыз. Интернетсіз ойнатылады; бейне болмаса, фотолар көрсетіледі.</string>
-    <string name="ss_system">Жүйелік</string>
-    <string name="ss_system_hint">Теледидардың өз экран сақтағышы (мысалы, Xiaomi суреттері). Aerial өзінікін көрсетпейді.</string>
     <string name="wp_videos_note">Телефоннан жіберілген өз бейнелеріңіз: дыбыссыз, бірінен соң бірі. Аэрожиын сияқты қозғалады және ағымдағы кадрда тоқтайды.</string>
     <string name="wp_videos_rotate">Бейнелерім кезекпен</string>
     <string name="wp_video_note">Телефоннан жіберілген өз бейнеңіз: дыбыссыз, қайталанып ойнайды. Аэрожиын сияқты қозғалады және ағымдағы кадрда тоқтайды.</string>

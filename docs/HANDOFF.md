@@ -2,6 +2,14 @@
 
 写给接手 Aerial 的人或 AI。先读这份，再读 [ARCHITECTURE.md](ARCHITECTURE.md) 和 [devices/](devices/)。
 
+## 系统屏保归属（2026-12-02，未发布）
+
+- 守护改为显式 opt-in：`GuardSetup.ensureEnabled` 只在 `guard_wanted` 为真时启用；`install.sh` 只在 Home 未落到 Aerial 的分支打开通知监听 / Sync 复活，并广播 `--ez guard true`。升级一次性迁移：无障碍列表里已有 Aerial 服务则保持启用。`keepScreensaver` 只认 `aerial_claims_saver`，`own_screensaver` 不再单独触发写回。
+- 屏保拥有者与内容拆开：删除 `ScreensaverMode.System`；旧值 `system` / `follow` / `wallpaper` 迁移为 `aerial`；设置页新增只读的「电视屏保」行，点击打开 `ACTION_DREAM_SETTINGS`。索尼 BRAVIA VH21 上确认了这个 intent 解析并打开 `com.android.tv.settings/.device.display.daydream.DaydreamActivity`；App 内这一行的界面没有在索尼上验证。有系统屏保页面时不再显示开始时间，Aerial 不在系统屏保时内容置灰；`systemOwnsTiming`（Aerial 是系统屏保 + 有计时 + dream 未失败）为真时不再自家计时、不再保持亮屏。
+- 验证：`testStandardDebugUnitTest` / `testGuardDebugUnitTest` 全过；`assembleStandardRelease` / `assembleGuardRelease` 通过；`tools/test_install.py` 12 项通过。安卓 16 的 Android TV 模拟器（sdk_google_atv64）上没有 `ACTION_DREAM_SETTINGS` 页面：设置页不显示拥有者行，仍显示开始时间，符合无系统屏保页面的分支；同一个模拟器上启动 Aerial 后无障碍列表仍为空、`WRITE_SECURE_SETTINGS` 未授予。
+- **未验证**：索尼真机上的新 UI（正式包需要 `local/` 里的签名密钥，当前工作区没有；probe 包被摄像头分支的构建占用，装上去的是 `2.21-probe-camera`，不含这次改动）；小米上的守护回归。
+- 测试时改过：索尼上把 Aerial 屏保类型在 `system` 与 `aerial` 之间切换过一次，已改回 `aerial`；系统屏保仍是 `app.orchard.tv/...AerialDream`。`-Pprobe` 覆盖过索尼上的测试包，随后摄像头分支又装回了它自己的 `2.21-probe-camera`；模拟器上的 `app.orchard.tv` 从 `2.21-camera` 更新成了这次的标准包。
+
 ## 现状（2026-11-27）
 
 - **2.21（versionCode 170），Lite 1.43（45），2026-11-27 发布**（[v2.21](https://github.com/pengchujin/aerial-tv/releases/tag/v2.21)）：下面巡检的 #1783 #1788 #1787 #1789 #1712 #1781 和解锁前绑定的守护崩溃；Lite 同步了 #1712。三个包签名 e089…6685，standard 单测 291 个、Lite lint 0 错误。两台装正式包回归：小米 MFTR0（install-multiple + 31.dm，speed-profile / install-dm）selftest 守护、主页键从设置 0.3 s、8 个信号源；TCL（`install.sh guard`，adb 安装 `INSTALL_FAILED_VERIFICATION_FAILURE` 后自动走多屏互动，截图确认焦点在「同意」后确定，compile speed）selftest 守护、主页键从浏览器 0.2 s、7 个信号源，两个 walleve 服务、AerialDream 屏保、开机进入和 `APP_AUTO_START` 不变。官网已部署：两个域名 `/download/version.txt`=v2.21，notes.json 第一条 2.21，三个 APK 字节数和 Release 一致（standard 3247531、guard 3247342、lite 1013452），`/diag/aerial-710.apk` 还在。#1783 #1788 #1787 #1789 #1712 #1781 贴了发布链接（`local/triage/release-2.21-posts.py`），issue 留着等确认。下次发版 versionCode ≥ 171，Lite ≥ 46。
