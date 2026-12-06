@@ -38,7 +38,7 @@ import kotlin.concurrent.thread
  */
 class CameraLoginActivity : Activity() {
     private val main = Handler(Looper.getMainLooper())
-    private lateinit var web: WebView
+    private var web: WebView? = null
     private lateinit var status: TextView
     private var handling = false
 
@@ -48,7 +48,18 @@ class CameraLoginActivity : Activity() {
         window.statusBarColor = Color.BLACK
         window.navigationBarColor = Color.BLACK
         val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
-        web = WebView(this).apply {
+        val webView = runCatching { WebView(this) }.getOrNull()
+        if (webView == null) {
+            setContentView(TextView(this).apply {
+                text = getString(R.string.cam_login_web_failed)
+                setTextColor(Color.WHITE)
+                textSize = 18f
+                gravity = Gravity.CENTER
+            })
+            return
+        }
+        web = webView
+        webView.apply {
             setBackgroundColor(Color.BLACK)
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
@@ -73,7 +84,7 @@ class CameraLoginActivity : Activity() {
             }
             webChromeClient = WebChromeClient()
         }
-        root.addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        root.addView(webView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
         val top = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -113,7 +124,7 @@ class CameraLoginActivity : Activity() {
         setContentView(root)
         showStatus(getString(R.string.cam_login_opening))
         runCatching {
-            web.loadUrl(XiaomiOAuth.authUrl(MqttAuthStore.deviceId(this)))
+            webView.loadUrl(XiaomiOAuth.authUrl(MqttAuthStore.deviceId(this)))
         }.onFailure {
             showStatus(getString(R.string.cam_login_web_failed))
         }
@@ -180,7 +191,7 @@ class CameraLoginActivity : Activity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_BACK) {
-            if (web.canGoBack()) web.goBack() else finish()
+            if (web?.canGoBack() == true) web?.goBack() else finish()
             return true
         }
         return super.dispatchKeyEvent(event)
