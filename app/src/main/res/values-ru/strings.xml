@@ -74,6 +74,7 @@
     <string name="wp_weather_guessed">Местоположение определено по сети. Если оно неверно, отсканируйте код справа и укажите свой город.</string>
     <string name="wp_weather_chosen">Город задан на телефоне; отсканируйте код справа, чтобы изменить его.</string>
     <string name="cam_title">Оповещения камеры</string>
+    <string name="cam_login_hint">Войдите в аккаунты Xiaomi и Mi Home на странице телефона, в разделе «Ещё». Отсканируйте код ниже и не закрывайте эту страницу, пока входите.</string>
     <string name="cam_enable">Показывать</string>
     <string name="cam_enable_hint">Небольшое живое изображение с камеры Xiaomi, когда она сообщает о плаче ребёнка, человеке или движении. Аккаунт и камеры настраиваются на странице для телефона.</string>
     <string name="cam_service_channel">Оповещения камеры</string>

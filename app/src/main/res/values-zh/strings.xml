@@ -81,6 +81,7 @@
     <string name="wp_weather_guessed">按网络自动定位。不对的话，用手机扫右边的二维码设置城市。</string>
     <string name="wp_weather_chosen">城市在手机上设置，扫右边的二维码可以更改。</string>
     <string name="cam_title">摄像头提醒</string>
+    <string name="cam_login_hint">小米账号和米家账号都在手机页「更多」里登录，扫下面的码打开，登录时保持此页打开。</string>
     <string name="cam_enable">显示提醒</string>
     <string name="cam_enable_hint">小米摄像头检测到哭声、有人或移动时，在屏幕上显示一小块实时画面。账号和摄像头在手机页设置。</string>
     <string name="cam_service_channel">摄像头提醒</string>

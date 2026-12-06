@@ -82,6 +82,7 @@
     <string name="wp_weather_guessed">Located from the network. If that is wrong, scan the code on the right to set your city.</string>
     <string name="wp_weather_chosen">The city is set on your phone; scan the code on the right to change it.</string>
     <string name="cam_title">Camera Alerts</string>
+    <string name="cam_login_hint">Sign in to your Xiaomi and Mi Home accounts on the phone page, under More. Scan the code below; keep this page open while you sign in.</string>
     <string name="cam_enable">Show Alerts</string>
     <string name="cam_enable_hint">A small live view of a Xiaomi camera when it reports a baby cry, a person or motion. The account and cameras are set up on the phone page.</string>
     <string name="cam_service_channel">Camera alerts</string>

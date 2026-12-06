@@ -241,7 +241,7 @@ fun WallpaperSheet(
                     when (page) {
                         SettingsPage.Wallpaper -> WallpaperSettings()
                         SettingsPage.Home -> HomeSettings(hiddenCount, hiddenAppsFocus, onHiddenApps, onHomeLock)
-                        SettingsPage.Cameras -> CamerasSettings()
+                        SettingsPage.Cameras -> CamerasSettings(phoneUrl, qr)
                         SettingsPage.Screensaver -> ScreensaverSettings(onStartScreensaver)
                         SettingsPage.Weather -> WeatherSettings()
                         SettingsPage.Parents -> ParentsSettings(onPin, onKids)
@@ -515,8 +515,18 @@ private fun WeatherSettings() {
 }
 
 @Composable
-private fun CamerasSettings() {
+private fun CamerasSettings(phoneUrl: String?, qr: ImageBitmap?) {
     val context = LocalContext.current
+    // The Xiaomi OAuth and Mi Home logins both live on the phone page; the QR makes them findable
+    // from the Cameras page instead of only through the separate Phone page.
+    Column(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        BasicText(
+            stringResource(R.string.cam_login_hint),
+            style = Type.Body.copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center),
+            modifier = Modifier.padding(horizontal = 8.dp),
+        )
+        PhoneCard(phoneUrl, qr)
+    }
     Group { note ->
         Choices(
             R.string.cam_enable, stringResource(R.string.cam_enable_hint), note,
