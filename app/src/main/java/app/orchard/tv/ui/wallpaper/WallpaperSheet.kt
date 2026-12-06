@@ -517,8 +517,29 @@ private fun WeatherSettings() {
 @Composable
 private fun CamerasSettings(phoneUrl: String?, qr: ImageBitmap?) {
     val context = LocalContext.current
-    // The Xiaomi OAuth and Mi Home logins both live on the phone page; the QR makes them findable
-    // from the Cameras page instead of only through the separate Phone page.
+    // One account sign-in on the TV: the login activity runs the OAuth page and uses the same
+    // session's pass token for the Mi Home session. The phone-page QR stays as a fallback.
+    Group { note ->
+        SettingRow(
+            R.string.cam_login_tv_title,
+            stringResource(R.string.cam_login_tv_hint),
+            note,
+            first = true,
+        ) {
+            ActionChip(
+                stringResource(R.string.cam_login_tv_action),
+                Glyph.ChevronRight,
+                onClick = {
+                    runCatching {
+                        context.startActivity(
+                            Intent().setClassName(context.packageName, "app.orchard.tv.camera.CameraLoginActivity"),
+                        )
+                    }
+                },
+            )
+        }
+    }
+    Spacer(Modifier.height(10.dp))
     Column(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         BasicText(
             stringResource(R.string.cam_login_hint),

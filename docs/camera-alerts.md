@@ -22,10 +22,12 @@ The camera build is separate from the launcher build; see `camera/README.md` for
    **Authorize with Xiaomi**. Sign in, approve, then copy the `?code=` from the address bar. The
    redirect to `homeassistant.local` is expected to fail; paste the whole address or just the code
    into Aerial and press **Save**. Choose the account region first (mainland China is `cn`).
-4. Under **Mi Home Account**, sign in with the same Xiaomi account and press **Load cameras**. This
-   is the separate session used for stream keys; it may ask for a captcha or a code sent to your
-   phone, and its token is kept apart from the OAuth one. Switch a camera off to keep it out of the
-   alert list.
+4. Sign in on the TV under **Personalize → Cameras → Sign in on TV**, or scan the phone-page code.
+   The TV sign-in uses one Xiaomi account: the OAuth authorization is exchanged for the alert token,
+   and the same session's pass token creates the separate Mi Home session for stream keys. If Xiaomi
+   does not leave a pass token, the alert token is kept and the page says to finish Mi Home on the
+   phone page. Switch a camera off to keep it out of the alert list. Baby cry is on by default;
+   person/motion/sound/pet are off until enabled.
 5. Aerial shows a **camera icon in the top-right**, next to the network/Control Center pill. Open
    it for a wall of 16:9 cards (two columns up to four cameras, three above that). Only the camera
    last opened full screen is streamed; the others show **Press OK to view** and start only when
@@ -45,8 +47,8 @@ The camera build is separate from the launcher build; see `camera/README.md` for
 
 - The alert service keeps the MQTT connection in the background and reconnects with backoff. It
   subscribes to `device/<did>/up/event_occured/#` for the cameras in the alert list.
-- Baby cry and person events are on by default; motion, loud sound and pet events are off. The same
-  camera is quiet for 60 seconds after a popup (a duplicate burst shows once).
+- Baby cry is on by default; person, motion, loud sound and pet events are off. The same camera is
+  quiet for 60 seconds after a popup (a duplicate burst shows once).
 - Alerts are suppressed while the screen is off, in Kids/Elders mode, over permission dialogs, and
   when the event is not in the camera model's catalog.
 - The camera's own 看家助手 alarm interval (3/5/10/30 minutes) still throttles events at the device;

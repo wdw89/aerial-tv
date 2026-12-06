@@ -24,6 +24,10 @@ class AlertPolicyTest {
         assertTrue(decide() is AlertDecision.Show)
     }
 
+    @Test fun personIsNotOnByDefault() {
+        assertEquals(AlertDecision.Suppress("kind_off"), decide(event(CameraEventKind.Person)))
+    }
+
     @Test fun disabledKindIsFiltered() {
         assertEquals(AlertDecision.Suppress("kind_off"), decide(event(CameraEventKind.Motion)))
         assertTrue(decide(event(CameraEventKind.BabyCry)) is AlertDecision.Show)

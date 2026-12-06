@@ -41,6 +41,22 @@ object MiHomeSession {
         return handle(context, response, region)
     }
 
+    /** Restores a session from a pass token captured from a Xiaomi account login (TV sign-in). */
+    fun restoreWithToken(context: Context, userId: String, token: String, region: String): MiHomeLoginResult {
+        val response = CameraBridge.call(
+            "login.token",
+            JSONObject().put("user_id", userId).put("region", region).put("token", token),
+        )
+        val result = handle(context, response, region)
+        if (result is MiHomeLoginResult.Failure) {
+            restored = false
+            MiHomeAuthStore.markNeedsReauth(context, true)
+        } else {
+            restored = true
+        }
+        return result
+    }
+
     /** Restores the saved session; a rejected token comes back as Failure and needs a new login. */
     fun restore(context: Context): MiHomeLoginResult {
         val saved = MiHomeAuthStore.load(context) ?: return MiHomeLoginResult.Failure("not signed in")

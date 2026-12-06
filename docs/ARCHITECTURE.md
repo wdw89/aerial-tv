@@ -85,7 +85,7 @@ site/update/                        电视升级页二维码打开的页面：�
 
 ## 摄像头提醒（camera flavor）
 
-- 入口：Aerial 右上角的相机快捷图标（`CameraPill`，和网络/控制中心胶囊并排），打开多摄像头网格；不占 Home 磁贴。摄像头页是 Aerial 内部 Activity，Sony 长按 HOME 的已安装应用列表不会列出它（不需要、也不做 launcher alias）。设置入口：个性化 → 摄像头提醒（新两栏设置页的独立一页）；手机页「更多」→ 摄像头提醒。开关默认关，Android 8 以下不显示。
+- 入口：Aerial 右上角的相机快捷图标（`CameraPill`，和网络/控制中心胶囊并排），打开多摄像头网格；不占 Home 磁贴。账号登录也在个性化 →「摄像头提醒」的「在电视上登录」：`CameraLoginActivity` 用 WebView 完成小米 OAuth，再从同一会话的 passToken 建立米家会话；手机页二维码保留作后备。摄像头页是 Aerial 内部 Activity，Sony 长按 HOME 的已安装应用列表不会列出它（不需要、也不做 launcher alias）。设置入口：个性化 → 摄像头提醒（新两栏设置页的独立一页）；手机页「更多」→ 摄像头提醒。开关默认关，Android 8 以下不显示。
 - 事件：`CameraAlertService` 是 `specialUse` 前台服务，从 `MainActivity.startWork` 和 `BootReceiver` 启动；Paho v5 连接 `cn-ha.mqtt.io.mi.com:8883`，订阅 `device/<did>/up/event_occured/#`。
 - 授权：`MqttAuthStore` 保存 OAuth access/refresh token（Android Keystore AES-GCM）；`MiHomeAuthStore` 单独保存米家 `userId`/`passToken`。两者不能互换（1.3 探针：OAuth 调 `miss_get_vendor` 返回 404/401，米家 token 连 MQTT 被拒）。
 - 事件目录：`app/src/main/assets/camera_events.json`，C700 国内 `8/7` / 国际 `8/1`；未知事件只记日志，不猜成哭声。

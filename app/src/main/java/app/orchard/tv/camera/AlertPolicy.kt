@@ -9,7 +9,7 @@ import androidx.core.content.edit
 
 /** Which events raise a popup, and how long the same camera stays quiet. */
 data class AlertPolicySettings(
-    val enabledKinds: Set<CameraEventKind> = setOf(CameraEventKind.BabyCry, CameraEventKind.Person),
+    val enabledKinds: Set<CameraEventKind> = setOf(CameraEventKind.BabyCry),
     val cooldownMs: Long = 60_000,
 )
 
@@ -29,7 +29,9 @@ object CameraAlertPrefs {
     private var started = false
     private lateinit var app: Context
 
-    val DEFAULT_KINDS = setOf(CameraEventKind.BabyCry, CameraEventKind.Person)
+    val DEFAULT_KINDS = setOf(CameraEventKind.BabyCry)
+    private const val KEY_DEFAULTS = "defaults_version"
+    private const val DEFAULTS_VERSION = 2
 
     var enabledKinds by mutableStateOf(DEFAULT_KINDS); private set
     var cooldownSeconds by mutableIntStateOf(60); private set
@@ -52,6 +54,15 @@ object CameraAlertPrefs {
         corner = readString(KEY_CORNER, "bottom_end", CORNERS)
         popupSize = readString(KEY_SIZE, "medium", SIZES)
         defaultCamera = prefs().getString(KEY_DEFAULT, "").orEmpty()
+        // 2.0 shipped with Baby cry and Person on by default. People who never changed the set
+        // keep only Baby cry; an explicit choice is left alone.
+        if (prefs().getInt(KEY_DEFAULTS, 1) < DEFAULTS_VERSION) {
+            if (enabledKinds == setOf(CameraEventKind.BabyCry, CameraEventKind.Person)) {
+                enabledKinds = DEFAULT_KINDS
+                prefs().edit { putString(KEY_KINDS, DEFAULT_KINDS.joinToString(",") { it.key }) }
+            }
+            prefs().edit { putInt(KEY_DEFAULTS, DEFAULTS_VERSION) }
+        }
     }
 
     fun settings(context: Context): AlertPolicySettings {
