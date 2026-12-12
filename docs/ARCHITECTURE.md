@@ -44,8 +44,8 @@ app/src/main/java/app/orchard/tv/
 │   ├── Restricted.kt        儿童与长辈模式（Kids and Elders，SharedPreferences "restricted"）：给谁用、显示的 App、其他 App 拦不拦、时间规则 `KidsTime`、今天的用量（见「儿童与长辈模式」）
 │   └── AerialSettings.kt    Aerial 自己的偏好（SharedPreferences "settings"）：焦点样式 FocusStyle（默认高对比度）、固定到主屏幕的信号源、开机信号源、屏保开始时间、家长密码（SHA-256，解锁 10 分钟或按 HOME 重新上锁）
 ├── update/
-│   └── Updates.kt           每 3 小时读一次官网 download/version.txt，有新版时控制中心提示；点「下载并安装」才下载 APK 并交给系统安装器（见「升级」）；下载断在中途时用 Range 从断点续，同一来源最多 3 次（#1480）
-│   └── ReleaseNotes.kt      升级页的更新内容：解析官网 download/notes.json（见「升级」）
+│   └── Updates.kt           每 3 小时读一次 fork 的 version.txt（wdw89/aerial-tv main），有新版时控制中心提示；点「下载并安装」才从该 fork 的 Release 下载 APK 并交给系统安装器（见「升级」）；下载断在中途时用 Range + If-Range 从断点续，同一来源最多 3 次（#1480）
+│   └── ReleaseNotes.kt      升级页的更新内容：解析 fork main 上的 notes.json（见「升级」）
 ├── weather/
 │   └── Weather.kt           时钟旁的天气：Open-Meteo 实时天气，城市来自手机页或 IP 定位
 ├── system/
@@ -244,7 +244,7 @@ NanoHTTPD 监听 8790–8799 中第一个空闲端口（优先上次用过的，
   - 安卓 9–11：要确认，所以控制中心多一行「让 Aerial 更流畅」（`SelfCompile.offered`），点了弹系统安装确认页。TCL MT5879 实测：多屏互动推送装完 95 KB → 点这一行、确认 → TCL 桌面约 10 秒 → 回到 Aerial，`install-dm`，8.3 MB，TCL 的两个无障碍服务和守护都在。
   - 测试：`ConfigReceiver --ez self_compile true` 清掉「已试过」并立刻做。小米把 `compile -m verify` 改成 `speed-profile`，要模拟没编译就用不带编译的 `adb install -r`。
 - **装完回到 Aerial**：安装会杀掉 Aerial 的任务，露出底下的东西（小米上是 PatchWall 的详情页，不是原桌面的 HOME Activity，守护原来的规则不管）。所以打开安装器前记下时间（`GuardSetup.noteInstallerOpened`，用 commit 立刻写盘），新进程的守护在 15 分钟内看到原桌面的任意页面就拉回 Aerial；在安装器里取消、回到 Aerial 时清掉这个记录。
-- **二维码**：装不上的电视（以及 1.31 及以前的版本）还是要再运行一次安装命令。升级页不再显示长命令，而是一个二维码，打开 `https://aerial.qust.me/update/#v=…&f=…&tv=<局域网IP>`（参数放在 `#` 后面，浏览器不会发给服务器），页面上先是 Agent 提示词，再是电视上的按钮说明和可复制的安装命令。
+- **二维码**：装不上的电视（以及 1.31 及以前的版本）还是要再运行一次安装命令。这个 fork 的升级页不再显示长命令，而是一个二维码，打开 `https://github.com/wdw89/aerial-tv/releases`，手机可以直接下载对应 APK。
 - 测试：`ConfigReceiver --ez check_update true` 立刻检查新版本；`--ez update_test true` 让「下载并安装」改用 `Android/data/app.orchard.tv/files/update-test.apk`（到 Aerial 重启为止），发版前就能测整条流程。做法：装一个只把 `versionName` 改低的包，推一个带新代码的包当 update-test.apk。shell 写不了 `Android/data` 的电视（TCL MT5879）用 `--ez update_test_self true`：重装 Aerial 自己正在运行的 APK。
 
 ## 诊断报告（system/Diagnostics.kt）

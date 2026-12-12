@@ -2,6 +2,14 @@
 
 写给接手 Aerial 的人或 AI。先读这份，再读 [ARCHITECTURE.md](ARCHITECTURE.md) 和 [devices/](devices/)。
 
+## 未发布：同步 3 条上游修复、fork 更新源、2.28-wdw（2026-12-12）
+
+- 合入三条：`6186201` 屏保连按返回只排一个启动任务、`5dd8857` 手机页空 PIN 点解锁把光标放进输入框、`d1067cf` 的安全项（更新包签名读不出时拒绝安装、更新/天气 HTTP 读取上限、断点续传 `If-Range`/416、手机页 POST 同源检查、表单 64KB 上限、拒绝 chunked、PIN 计数加锁、机型名转义）。没合守护、ADB、其它机型相关部分（本机只用索尼、无守护、无 ADB）。
+- 版本：`versionCode 186`、`versionName 2.28-wdw`；probe 包 `2.28-wdw-probe-camera`，custom 包 `app.orchard.tv.wdw`（`-Pcustom`，标签 Aerial WD）。
+- 更新源改为 fork `wdw89/aerial-tv`：`version.txt` / `notes.json` 在 main，APK 从 `v2.28-wdw` release 的 `aerial-<flavor><UPDATE_ASSET_SUFFIX>.apk` 下载；probe 用 `-probe`、custom 用 `-wdw`，普通包为空。升级页二维码改到 fork 的 Releases 页。
+- 验证：`testStandardDebugUnitTest` 360 个全过（含新的 `UpdateSignerTest` / `PhoneServerSecurityTest`），`assembleStandardRelease` / `assembleGuardRelease` / `assembleStandardCameraRelease`（probe、custom）通过。索尼 BRAVIA VH21：probe 用 `adb install-multiple -r` + APK 里的 `31.dm` 装上（和原 probe 同签名，数据保留），启动后截图正常；正式包 `app.orchard.tv` 未动——本机没有 `local/signing.properties`，换签名的包装不上。
+- **没有验证**：真机上的更新检查/下载/安装（还没有 2.28.1 可升）；custom 包已卸掉，只留 probe；其它四种语言的新文案（本次没加文案）。
+
 ## 未发布：传文件页与按需二维码（2026-12-12）
 
 - 「文件」改名为「传文件」：控制中心行、页面标题、手机页底部标签都是「传文件」（英文 `Transfer files` / 标签 `Transfer`）；副标题写明只显示手机发来的文件。电视上的「传文件」页左右分开：左边是文件列表/详情，右边常驻二维码；空收件箱左边提示扫右边。手机上传或删除后 `FileStore.onChange` 让左边马上刷新，不用手动点刷新。
