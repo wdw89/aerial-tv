@@ -9,7 +9,8 @@
 - 更新源改为 fork `wdw89/aerial-tv`：`version.txt` / `notes.json` 在 main，APK 从 `v2.28-wdw` release 的 `aerial-<flavor><UPDATE_ASSET_SUFFIX>.apk` 下载；probe 用 `-probe`、custom 用 `-wdw`，普通包为空。升级页二维码改到 fork 的 Releases 页。
 - 索尼直连 GitHub 的 TLS 握手会超时（TCP 443 通，raw 和 github.com 都一样）；版本/说明和 APK 因此按 `ghfast.top` → `gh-proxy.com` → jsDelivr（仅 version/notes）依次取，内容仍是 fork 的 GitHub。VH21 上强制检查成功读到 `version=2.28`（约 18 秒，第一个镜像慢/超时后换下一个）。
 - 验证：`testStandardDebugUnitTest` 360 个全过（含新的 `UpdateSignerTest` / `PhoneServerSecurityTest`），`assembleStandardRelease` / `assembleGuardRelease` / `assembleStandardCameraRelease`（probe、custom）通过。索尼 BRAVIA VH21：probe 用 `adb install-multiple -r` + APK 里的 `31.dm` 装上（和原 probe 同签名，数据保留），启动后截图正常；正式包 `app.orchard.tv` 未动——本机没有 `local/signing.properties`，换签名的包装不上。
-- **没有验证**：真机上的更新检查/下载/安装（还没有 2.28.1 可升）；custom 包已卸掉，只留 probe；其它四种语言的新文案（本次没加文案）。
+- **没有验证**：真机上的下载/安装（检查已成功；还没有 2.28.1 可升）；custom 包已卸掉，只留 probe；其它四种语言的新文案（本次没加文案）。
+- **事故**：22:41 系统卸载器删掉了正式包 `app.orchard.tv`（事件日志是 `UninstallerActivity` + 一次输入确认，不是 adb uninstall；当时前台是 probe，电视也被唤醒）。已从 v2.21 Release 下载 `aerial-standard.apk` 装回，签名 `e089…6685`、版本 2.21（170）和原来一致，并重新设为默认桌面；但清单是 `allowBackup=false`，Android 清掉了它的数据：壁纸、App 布局/文件夹/隐藏、家长密码等都要重设。`/sdcard/Download/Aerial` 是空的，没有可恢复的文件。probe 的数据没有丢。以后在这台电视上操作时不要让 probe 停在正式包的磁贴上，也别在系统卸载确认框上按 OK。
 
 ## 未发布：传文件页与按需二维码（2026-12-12）
 
