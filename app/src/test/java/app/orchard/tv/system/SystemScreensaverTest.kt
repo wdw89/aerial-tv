@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.IntentFilter
 import android.provider.Settings
+import app.orchard.tv.BuildConfig
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -104,6 +105,6 @@ class SystemScreensaverTest {
 
     private fun selected() {
         Settings.Secure.putInt(resolver, "screensaver_enabled", 1)
-        Settings.Secure.putString(resolver, "screensaver_components", "app.orchard.tv/app.orchard.tv.dream.AerialDream")
+        Settings.Secure.putString(resolver, "screensaver_components", "${BuildConfig.APPLICATION_ID}/app.orchard.tv.dream.AerialDream")
     }
 }

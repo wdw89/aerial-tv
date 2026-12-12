@@ -1,1 +1,1 @@
-{"releases":[]}
+{"releases":[{"v":"2.28.1","zh":["Aerial 摄像头版，包名 app.orchard.tv.wdw，使用本 fork 的签名。","同步上游：屏保连按返回、手机页空 PIN、更新与手机页安全加固。","自动更新从 wdw89/aerial-tv 的 GitHub Release 获取。"],"en":["The camera build, package app.orchard.tv.wdw, signed with this fork's key.","Upstream sync: screensaver Back queue, empty phone PIN, update and phone-page hardening.","Updates come from the wdw89/aerial-tv GitHub releases."]}]}

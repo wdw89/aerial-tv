@@ -15,12 +15,14 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "app.orchard.tv"
+        // This fork's own package, so it sits beside the official Aerial and is signed with this
+        // fork's key (local/signing.properties), not the official one.
+        applicationId = "app.orchard.tv.wdw"
         // Android 5.0. Compose 1.10 and later need 6.0, so the Compose BOM below stays on 1.9.
         minSdk = 21
         targetSdk = 34
-        versionCode = 186
-        versionName = "2.28"
+        versionCode = 187
+        versionName = "2.28.1"
         // This fork's own builds: the official version number, then our suffix. The release tag
         // and version.txt in wdw89/aerial-tv follow the same numbers.
         versionNameSuffix = "-wdw"
@@ -41,19 +43,7 @@ android {
             versionNameSuffix = "-wdw-probe"
             manifestPlaceholders["appLabel"] = "@string/app_name_probe"
         }
-        // Side-by-side fork build (e.g. app.orchard.tv.wdw) for a TV whose Aerial is signed with
-        // a key this machine does not have. Its own release asset carries the same suffix.
-        val custom = project.hasProperty("custom")
-        if (custom) {
-            applicationIdSuffix = ".wdw"
-            manifestPlaceholders["appLabel"] = "Aerial WD"
-        }
-        val assetSuffix = when {
-            custom -> "-wdw"
-            probe -> "-probe"
-            else -> ""
-        }
-        buildConfigField("String", "UPDATE_ASSET_SUFFIX", "\"$assetSuffix\"")
+        buildConfigField("String", "UPDATE_ASSET_SUFFIX", "\"${if (probe) "-probe" else ""}\"")
     }
 
     // A call newer than minSdk fails the release build (lintVital runs with assembleRelease):

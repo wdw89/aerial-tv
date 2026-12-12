@@ -5,6 +5,7 @@ import android.app.Application
 import android.content.ComponentName
 import android.content.Context
 import android.provider.Settings
+import app.orchard.tv.BuildConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -109,7 +110,7 @@ class GuardWantedTest {
         Settings.Secure.putString(context.contentResolver, "screensaver_components", "com.sony.dtv.bravia/com.sony.dtv.bravia.BraviaDayDreamService")
         GuardSetup.setOwnScreensaver(context, true)
         assertEquals(
-            "app.orchard.tv/app.orchard.tv.dream.AerialDream",
+            "${BuildConfig.APPLICATION_ID}/app.orchard.tv.dream.AerialDream",
             Settings.Secure.getString(context.contentResolver, "screensaver_components"),
         )
     }
