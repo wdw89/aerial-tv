@@ -17,7 +17,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.relocation.BringIntoViewResponder
@@ -54,6 +53,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -74,7 +74,6 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -89,6 +88,8 @@ import app.orchard.tv.camera.CameraAlertConfig
 import app.orchard.tv.camera.CameraAlertPrefs
 import app.orchard.tv.camera.CameraAlerts
 import app.orchard.tv.camera.CameraEventKind
+import app.orchard.tv.camera.MiHomeAuthStore
+import app.orchard.tv.camera.MqttAuthStore
 import app.orchard.tv.system.HomeStatus
 import app.orchard.tv.update.Updates
 import app.orchard.tv.guard.HomeGuardService
@@ -107,12 +108,13 @@ import app.orchard.tv.ui.components.liquidGlass
 import app.orchard.tv.ui.components.smoothBackground
 import app.orchard.tv.ui.components.smoothBorder
 import app.orchard.tv.ui.components.smoothCut
+import app.orchard.tv.ui.phone.PhoneQr
+import app.orchard.tv.ui.phone.PhoneQrDialog
 import app.orchard.tv.ui.theme.Glyph
 import app.orchard.tv.ui.theme.GlyphIcon
 import app.orchard.tv.ui.theme.Motion
 import app.orchard.tv.ui.theme.Palette
 import app.orchard.tv.ui.theme.Type
-import app.orchard.tv.wallpaper.PhoneServer
 import app.orchard.tv.wallpaper.AerialFormats
 import app.orchard.tv.wallpaper.AerialQuality
 import app.orchard.tv.wallpaper.AerialSet
@@ -126,6 +128,7 @@ import app.orchard.tv.weather.Weather
 import app.orchard.tv.weather.WeatherKind
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
@@ -157,31 +160,24 @@ fun WallpaperSheet(
     /** Draw the closed sheet once, nearly clear, so that its first opening is not its first draw (HomeScreen). */
     warm: Boolean = false,
 ) {
-    val context = LocalContext.current
     val hiddenAppsFocus = remember { FocusRequester() }
-    var phoneUrl by remember { mutableStateOf<String?>(null) }
-    var qr by remember { mutableStateOf<ImageBitmap?>(null) }
+    val addFromPhoneFocus = remember { FocusRequester() }
+    var showPhoneQr by remember { mutableStateOf(false) }
+    var qrFromAddCard by remember { mutableStateOf(false) }
 
     BackHandler(enabled = visible, onBack = onDismiss)
 
-    // The phone page listens only while this sheet is open; the address is read each time, as
-    // the TV's may have changed.
-    LaunchedEffect(visible) {
-        if (!visible) return@LaunchedEffect
-        val url = try {
-            withContext(Dispatchers.IO) { PhoneServer.start(context) }
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            // The sheet closed while the server was starting: do not leave the port open.
-            PhoneServer.stop()
-            throw e
-        }
-        phoneUrl = url
-        qr = url?.let { withContext(Dispatchers.Default) { PhoneServer.qr(it).asImageBitmap() } }
+    // Back from the phone QR goes to the card that opened it, not to the rail. Wait for the
+    // dialog's 160 ms fade-out: it still holds focus while it animates away.
+    LaunchedEffect(showPhoneQr) {
+        if (showPhoneQr || !qrFromAddCard) return@LaunchedEffect
+        qrFromAddCard = false
+        withFrameNanos { }
+        delay(220)
+        runCatching { addFromPhoneFocus.requestFocus() }
     }
-    // Closing the sheet closes the port; reopening starts it again.
-    DisposableEffect(visible) {
-        onDispose { if (visible) Thread { PhoneServer.stop() }.start() }
-    }
+    // The dialog belongs to this sheet: closing the sheet closes it too.
+    LaunchedEffect(visible) { if (!visible) showPhoneQr = false }
 
     val shown = remember { MutableTransitionState(false) }
     shown.targetState = visible
@@ -214,8 +210,15 @@ fun WallpaperSheet(
         ) {
             var page by remember { mutableStateOf(SettingsPage.Wallpaper) }
             val railFocus = remember { FocusRequester() }
+            // Right from the rail enters the page's first item, not whatever sits nearest the
+            // rail's row: the camera page's QR action is above the rail item, so a geometric
+            // focus search skipped it for the "Show alerts" chips. Every page hands the same
+            // requester to its first focusable control.
+            val contentFocus = remember { FocusRequester() }
             val scroll = rememberScrollState()
             val scope = rememberCoroutineScope()
+            // Weather and the phone page have no control on the right: Right stays on the rail.
+            val contentFocusable = page != SettingsPage.Weather && page != SettingsPage.Phone
             // Focus waits for the sheet to settle, then goes to the rail (or to Hidden Apps).
             LaunchedEffect(visible, settled, focusTarget) {
                 if (!visible || !settled) return@LaunchedEffect
@@ -230,7 +233,11 @@ fun WallpaperSheet(
                 }
             }
             LaunchedEffect(page) { scroll.scrollTo(0) }
-            SettingsRail(page, onSelect = { page = it }, selectedFocus = railFocus)
+            SettingsRail(
+                page, onSelect = { page = it }, selectedFocus = railFocus,
+                contentFocus = if (contentFocusable) contentFocus else null,
+                cancelRight = !contentFocusable,
+            )
             Spacer(Modifier.width(24.dp))
             Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(scroll).latestBringIntoView(scroll)) {
                 if (page != SettingsPage.Phone) {
@@ -239,14 +246,21 @@ fun WallpaperSheet(
                 }
                 CompositionLocalProvider(LocalRailFocus provides railFocus) {
                     when (page) {
-                        SettingsPage.Wallpaper -> WallpaperSettings()
-                        SettingsPage.Home -> HomeSettings(hiddenCount, hiddenAppsFocus, onHiddenApps, onHomeLock)
-                        SettingsPage.Cameras -> CamerasSettings(phoneUrl, qr)
-                        SettingsPage.Screensaver -> ScreensaverSettings(onStartScreensaver)
+                        SettingsPage.Wallpaper -> WallpaperSettings(
+                            onAddFromPhone = {
+                                qrFromAddCard = true
+                                showPhoneQr = true
+                            },
+                            addFocus = addFromPhoneFocus,
+                            firstFocus = contentFocus,
+                        )
+                        SettingsPage.Home -> HomeSettings(hiddenCount, hiddenAppsFocus, onHiddenApps, onHomeLock, contentFocus)
+                        SettingsPage.Cameras -> CamerasSettings(contentFocus)
+                        SettingsPage.Screensaver -> ScreensaverSettings(onStartScreensaver, contentFocus)
                         SettingsPage.Weather -> WeatherSettings()
-                        SettingsPage.Parents -> ParentsSettings(onPin, onKids)
-                        SettingsPage.About -> AboutSettings(homeStatus, onUpdate, scroll, scope)
-                        SettingsPage.Phone -> PhoneSettings(phoneUrl, qr)
+                        SettingsPage.Parents -> ParentsSettings(onPin, onKids, contentFocus)
+                        SettingsPage.About -> AboutSettings(homeStatus, onUpdate, scroll, scope, contentFocus)
+                        SettingsPage.Phone -> PhoneSettings()
                     }
                 }
                 Spacer(Modifier.height(24.dp))
@@ -268,12 +282,20 @@ fun WallpaperSheet(
             sheet(true)
         }
     }
+
+    PhoneQrDialog(
+        visible = visible && showPhoneQr,
+        tab = "looks",
+        title = stringResource(R.string.phone_qr_wallpaper_title),
+        body = stringResource(R.string.phone_qr_wallpaper_body),
+        onClose = { showPhoneQr = false },
+    )
 }
 
 
 @Composable
-private fun WallpaperSettings() {
-    WallpaperGrid()
+private fun WallpaperSettings(onAddFromPhone: () -> Unit, addFocus: FocusRequester, firstFocus: FocusRequester) {
+    WallpaperGrid(onAddFromPhone, addFocus, firstFocus)
     // Only for the owner's videos: whether keys stop them. The aerial films always move.
     if (Wallpapers.isVideo()) Group { note ->
         Choices(
@@ -304,6 +326,7 @@ private fun HomeSettings(
     hiddenAppsFocus: FocusRequester,
     onHiddenApps: () -> Unit,
     onHomeLock: (Boolean) -> Unit,
+    firstFocus: FocusRequester,
 ) {
     // What is on Home and where; then the clock; then how the remote feels.
     Group { note ->
@@ -311,6 +334,7 @@ private fun HomeSettings(
             R.string.st_layout, stringResource(R.string.st_home_layout_hint), note,
             listOf(true to R.string.st_home_one_row, false to R.string.st_home_standard),
             AerialSettings.oneRowHome, AerialSettings::chooseOneRowHome, first = true,
+            focusRequester = firstFocus,
         )
         // Two rows show the second row whole; only one row has a peek to hide.
         if (AerialSettings.oneRowHome) Choices(
@@ -406,7 +430,7 @@ private fun HomeSettings(
 }
 
 @Composable
-private fun ScreensaverSettings(onStartScreensaver: () -> Unit) {
+private fun ScreensaverSettings(onStartScreensaver: () -> Unit, firstFocus: FocusRequester) {
     val context = LocalContext.current
     Group { note ->
         // The note is the focused chip's (the chosen one's on "Start Now"), issue #1782.
@@ -436,7 +460,7 @@ private fun ScreensaverSettings(onStartScreensaver: () -> Unit) {
             stringResource(if (tvIsAerial) R.string.ss_shown_by_on else R.string.ss_shown_by_off),
             note, first = true,
         ) {
-            Chip(stringResource(R.string.ss_aerial), on = tvIsAerial) {
+            Chip(stringResource(R.string.ss_aerial), on = tvIsAerial, focusRequester = firstFocus) {
                 val page = SystemProbe.screensaverSettingsIntent(context)
                     ?: Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 SystemProbe.startSettingsIntent(context, page)
@@ -458,6 +482,7 @@ private fun ScreensaverSettings(onStartScreensaver: () -> Unit) {
                 contentEnabled = contentEnabled,
                 systemTiming = tvOwnsTiming,
                 onFocusMode = { focusedMode = it },
+                firstFocus = if (!hasPicker) firstFocus else null,
             )
         }
         // Only the qualities this TV can play; a 1080p-only TV has nothing to choose.
@@ -515,44 +540,49 @@ private fun WeatherSettings() {
 }
 
 @Composable
-private fun CamerasSettings(phoneUrl: String?, qr: ImageBitmap?) {
+private fun CamerasSettings(firstFocus: FocusRequester) {
     val context = LocalContext.current
-    // One account sign-in on the TV: the login activity runs the OAuth page and uses the same
-    // session's pass token for the Mi Home session. The phone-page QR stays as a fallback.
+    // Both Xiaomi sessions are set up from the TV's own QR page: one code for the live view,
+    // one for alerts. The phone page stays a separate entry, not a step in the camera flow.
+    // The stores are reread when the owner comes back from that page, so the rows show whether
+    // the scan actually finished.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var statusTick by remember { mutableIntStateOf(0) }
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) statusTick++
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    val miHome = remember(statusTick) { MiHomeAuthStore.load(context) }
+    val miHomeReauth = remember(statusTick) { MiHomeAuthStore.needsReauth(context) }
+    val alertAuth = remember(statusTick) { MqttAuthStore.load(context) }
+    val miHomeReady = miHome != null && !miHomeReauth
+    val alertReady = alertAuth.authorized && !alertAuth.needsReauth
     Group { note ->
         SettingRow(
-            R.string.cam_login_tv_title,
-            stringResource(R.string.cam_login_tv_hint),
+            R.string.cam_status_title,
+            stringResource(R.string.cam_login_qr_hint),
             note,
             first = true,
         ) {
-            ActionChip(
-                stringResource(R.string.cam_login_tv_action),
-                Glyph.ChevronRight,
-                onClick = {
-                    runCatching {
-                        context.startActivity(
-                            Intent().setClassName(context.packageName, "app.orchard.tv.camera.CameraLoginActivity"),
-                        )
-                    }
-                },
-            )
+            when {
+                miHomeReady && alertReady -> StatusValue(stringResource(R.string.cam_status_both))
+                miHomeReady -> SignedInRow(R.string.cam_status_mihome_only, firstFocus)
+                alertReady -> SignedInRow(R.string.cam_status_alerts_only, firstFocus)
+                miHomeReauth || alertAuth.needsReauth -> SignedInRow(R.string.cam_status_reauth, firstFocus)
+                else -> CameraQrChip(firstFocus)
+            }
         }
-    }
-    Spacer(Modifier.height(10.dp))
-    Column(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        BasicText(
-            stringResource(R.string.cam_login_hint),
-            style = Type.Body.copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center),
-            modifier = Modifier.padding(horizontal = 8.dp),
-        )
-        PhoneCard(phoneUrl, qr)
     }
     Group { note ->
         Choices(
             R.string.cam_enable, stringResource(R.string.cam_enable_hint), note,
             listOf(false to R.string.st_off, true to R.string.st_on),
-            AerialSettings.cameraAlerts, AerialSettings::chooseCameraAlerts, first = true,
+            AerialSettings.cameraAlerts, AerialSettings::chooseCameraAlerts,
+            first = true,
+            focusRequester = if (miHomeReady && alertReady) firstFocus else null,
         )
         if (AerialSettings.cameraAlerts) {
             EventChoice(R.string.cam_event_baby_cry, CameraEventKind.BabyCry, note)
@@ -597,11 +627,53 @@ private fun CamerasSettings(phoneUrl: String?, qr: ImageBitmap?) {
             )
             Choices(
                 R.string.cam_cooldown, null, note,
-                listOf(30, 60, 120, 300).map { it to stringResource(R.string.cam_seconds, it) },
+                listOf(0 to stringResource(R.string.st_off)) +
+                    listOf(30, 60, 120, 300).map { it to stringResource(R.string.cam_seconds, it) },
                 CameraAlertPrefs.cooldownSeconds, { CameraAlertPrefs.setCooldownSeconds(context, it) },
             )
         }
     }
+}
+
+/** A read-only value at the right of a setting row, like [WeatherValue]. */
+@Composable
+private fun StatusValue(text: String) {
+    BasicText(
+        text,
+        style = Type.Body.copy(color = Palette.SecondaryLabel),
+        modifier = Modifier.padding(end = 8.dp),
+        maxLines = 1,
+    )
+}
+
+/** One half of the sign-in done: show it next to the QR action that finishes the other half. */
+@Composable
+private fun SignedInRow(label: Int, firstFocus: FocusRequester) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        StatusValue(stringResource(label))
+        CameraQrChip(firstFocus)
+    }
+}
+
+/** The only sign-in entry: the QR page asks for Mi Home and alert authorization. */
+@Composable
+private fun CameraQrChip(focusRequester: FocusRequester? = null) {
+    val context = LocalContext.current
+    ActionChip(
+        stringResource(R.string.cam_login_qr_action),
+        Glyph.ChevronRight,
+        onClick = {
+            runCatching {
+                context.startActivity(
+                    Intent().setClassName(context.packageName, "app.orchard.tv.camera.CameraQrLoginActivity"),
+                )
+            }
+        },
+        focusRequester = focusRequester,
+    )
 }
 
 /** One event kind's switch; the kind set is the Compose state the service also reads. */
@@ -620,13 +692,13 @@ private fun EventChoice(label: Int, kind: CameraEventKind, note: (String?) -> Un
 }
 
 @Composable
-private fun ParentsSettings(onPin: (Boolean) -> Unit, onKids: () -> Unit) {
+private fun ParentsSettings(onPin: (Boolean) -> Unit, onKids: () -> Unit, firstFocus: FocusRequester) {
     // One row says what it is; a title over it would only repeat it.
     Group(stringResource(R.string.st_pin_hint)) { note ->
         SettingRow(R.string.st_pin, null, note, first = true) {
             // No scroll of its own here: About sits below now, and a scroll to the
             // bottom after the focus's own made the sheet jump on every Up (#1606).
-            PinChoice(onPin)
+            PinChoice(onPin, firstFocus)
         }
         SettingRow(R.string.st_kids, stringResource(R.string.st_kids_hint), note) {
             ActionChip(
@@ -648,6 +720,7 @@ private fun AboutSettings(
     onUpdate: () -> Unit,
     scroll: ScrollState,
     scope: CoroutineScope,
+    firstFocus: FocusRequester,
 ) {
     // About Aerial, last (issue #1606): Control Center shows only a new version.
     Group(stringResource(R.string.cc_about_version, Updates.current) + " · " + BuildConfig.FLAVOR) { note ->
@@ -660,6 +733,7 @@ private fun AboutSettings(
                     Glyph.ChevronRight,
                     // Nothing newer known: look again now.
                     onClick = { if (latest != null) onUpdate() else Updates.checkIfStale(force = true) },
+                    focusRequester = firstFocus,
                 )
             }
         }
@@ -678,9 +752,13 @@ private fun AboutSettings(
 }
 
 @Composable
-private fun PhoneSettings(url: String?, qr: ImageBitmap?) {
+private fun PhoneSettings() {
     Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        PhoneCard(url, qr)
+        PhoneQr(
+            tab = "home",
+            title = stringResource(R.string.wp_phone_title),
+            body = stringResource(R.string.wp_phone_body),
+        )
     }
 }
 
@@ -698,7 +776,13 @@ private enum class SettingsPage(val title: Int) {
 }
 
 @Composable
-private fun SettingsRail(page: SettingsPage, onSelect: (SettingsPage) -> Unit, selectedFocus: FocusRequester) {
+private fun SettingsRail(
+    page: SettingsPage,
+    onSelect: (SettingsPage) -> Unit,
+    selectedFocus: FocusRequester,
+    contentFocus: FocusRequester? = null,
+    cancelRight: Boolean = false,
+) {
     val categories = buildList {
         add(SettingsPage.Wallpaper)
         add(SettingsPage.Home)
@@ -708,17 +792,27 @@ private fun SettingsRail(page: SettingsPage, onSelect: (SettingsPage) -> Unit, s
         add(SettingsPage.Parents)
         add(SettingsPage.About)
     }
+    // The categories scroll; the phone page stays pinned at the bottom. The rail holds more rows
+    // than a 360 dp sheet has room for, so without its own scroll the last category sat clipped
+    // under the sheet's edge and a finger on the rail could not reach it.
+    val railScroll = rememberScrollState()
     Column(Modifier.width(230.dp).fillMaxHeight()) {
         BasicText(stringResource(R.string.wp_title), style = Type.LargeTitle)
         Spacer(Modifier.height(12.dp))
-        categories.forEachIndexed { index, item ->
-            RailItem(item.title, page == item, if (page == item) selectedFocus else null, upCancel = index == 0) { onSelect(item) }
-            Spacer(Modifier.height(2.dp))
+        Column(Modifier.weight(1f).verticalScroll(railScroll)) {
+            categories.forEachIndexed { index, item ->
+                RailItem(
+                    item.title, page == item, if (page == item) selectedFocus else null,
+                    upCancel = index == 0, rightFocus = contentFocus, cancelRight = cancelRight,
+                ) { onSelect(item) }
+                Spacer(Modifier.height(2.dp))
+            }
         }
-        Spacer(Modifier.weight(1f))
+        Spacer(Modifier.height(4.dp))
         RailItem(
             R.string.st_phone, page == SettingsPage.Phone,
             if (page == SettingsPage.Phone) selectedFocus else null, downCancel = true,
+            rightFocus = contentFocus, cancelRight = cancelRight,
         ) { onSelect(SettingsPage.Phone) }
     }
 }
@@ -730,6 +824,8 @@ private fun RailItem(
     focusRequester: FocusRequester?,
     upCancel: Boolean = false,
     downCancel: Boolean = false,
+    rightFocus: FocusRequester? = null,
+    cancelRight: Boolean = false,
     onClick: () -> Unit,
 ) {
     Pressable(
@@ -737,6 +833,7 @@ private fun RailItem(
         modifier = Modifier.fillMaxWidth().focusProperties {
             if (upCancel) up = FocusRequester.Cancel
             if (downCancel) down = FocusRequester.Cancel
+            if (rightFocus != null) right = rightFocus else if (cancelRight) right = FocusRequester.Cancel
         },
     ) { state ->
         val bg by animateColorAsState(
@@ -765,14 +862,14 @@ private fun RailItem(
  * choice. The focused card's note is under the row, as under a group of settings.
  */
 @Composable
-private fun WallpaperGrid() {
+private fun WallpaperGrid(onAddFromPhone: () -> Unit, addFocus: FocusRequester, firstFocus: FocusRequester) {
     val items = Wallpapers.items
     val selected = Wallpapers.selectedId
     val dailyTitle = stringResource(R.string.wp_daily_latest)
     val rotateTitle = stringResource(R.string.wp_photos_rotate)
     val videosTitle = stringResource(R.string.wp_videos_rotate)
     val list = remember(items, selected, dailyTitle, rotateTitle, videosTitle) {
-        buildList {
+        val wallpapers = buildList {
             addAll(items.filter { it.kind == WallpaperKind.Live })
             // Each video on its own, and with two or more one card that plays them in turn (#762).
             val videos = items.filter { it.kind == WallpaperKind.Video && it.id != Wallpapers.VIDEOS }
@@ -789,7 +886,20 @@ private fun WallpaperGrid() {
             // The inputs' pictures last: a choice for a home with a set-top box, not the usual one.
             addAll(items.filter { it.kind == WallpaperKind.Source })
         }
+        // "Add from phone" sits where the owner's photos are, even with none yet: the only card
+        // then, or the last one after the photos.
+        val at = wallpapers.indexOfFirst {
+            it.kind == WallpaperKind.Builtin || it.kind == WallpaperKind.Auto || it.kind == WallpaperKind.Source
+        }.let { if (it < 0) wallpapers.size else it }
+        ArrayList<Wallpaper?>(wallpapers.size + 1).apply {
+            addAll(wallpapers)
+            add(at, null)
+        }
     }
+    val addNote = stringResource(R.string.wp_add_from_phone_note)
+    // The rail's Right goes to the first card; the add card keeps its own requester for Back
+    // from the phone QR.
+    val firstWallpaper = list.firstOrNull { it != null }
     var note by remember { mutableStateOf<String?>(null) }
     // The focused card's note stays above the grid, where it is visible while the focus moves
     // through the rows instead of sitting below the last row.
@@ -805,8 +915,12 @@ private fun WallpaperGrid() {
             list.chunked(columns).forEach { row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
                     row.forEach { wp ->
-                        val hint = wallpaperNote(wp)
-                        WallpaperCard(wp, null, cardW, cardH, onFocused = { note = hint })
+                        if (wp == null) {
+                            AddPhotoCard(cardW, cardH, addFocus, onAddFromPhone) { note = addNote }
+                        } else {
+                            val hint = wallpaperNote(wp)
+                            WallpaperCard(wp, if (wp === firstWallpaper) firstFocus else null, cardW, cardH, onFocused = { note = hint })
+                        }
                     }
                     // Keep the last row's cards the same size as the others.
                     repeat(columns - row.size) { Spacer(Modifier.width(cardW)) }
@@ -902,6 +1016,50 @@ private fun WallpaperCard(
     }
 }
 
+/**
+ * The photo group's last card: a phone with a plus. It opens the QR for the phone page's Wallpaper
+ * tab, where photos and screensaver videos are added; without it, a TV with no photos yet has no
+ * way to get one.
+ */
+@Composable
+private fun AddPhotoCard(
+    cardW: Dp,
+    cardH: Dp,
+    focusRequester: FocusRequester,
+    onClick: () -> Unit,
+    onFocused: () -> Unit,
+) {
+    Pressable(onClick = onClick, focusRequester = focusRequester, focusedScale = 1.08f) { state ->
+        LaunchedEffect(state.focused) { if (state.focused) onFocused() }
+        Column(Modifier.width(cardW)) {
+            Box(
+                Modifier
+                    .size(cardW, cardH)
+                    .smoothBackground(Palette.Fill, CardCorner)
+                    .smoothBorder(
+                        if (state.focused) 3.dp else 1.dp,
+                        if (state.focused) Palette.Focus else Palette.Hairline,
+                        CardCorner,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(contentAlignment = Alignment.BottomEnd) {
+                    GlyphIcon(Glyph.Phone, Palette.Label, 44.dp)
+                    Box(
+                        Modifier.offset(x = 10.dp, y = 8.dp).size(20.dp).clip(CircleShape).background(Palette.Focus),
+                        contentAlignment = Alignment.Center,
+                    ) { GlyphIcon(Glyph.Plus, Palette.OnFocus, 13.dp) }
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            BasicText(
+                stringResource(R.string.wp_add_from_phone), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = Type.Caption.copy(color = if (state.focused) Palette.Label else Palette.SecondaryLabel),
+            )
+        }
+    }
+}
+
 @Composable
 private fun SectionTitle(title: Int) {
     BasicText(stringResource(title), style = Type.Headline, modifier = Modifier.padding(start = 4.dp))
@@ -989,6 +1147,7 @@ private fun <T> Choices(
     choose: (T) -> Unit,
     first: Boolean = false,
     hintOf: (@Composable (T) -> String?)? = null,
+    focusRequester: FocusRequester? = null,
 ) {
     var focusedValue by remember { mutableStateOf<T?>(null) }
     val rowHint = if (hintOf != null) hintOf(focusedValue ?: current) else hint
@@ -1001,6 +1160,7 @@ private fun <T> Choices(
                     onFocused = if (hintOf != null) ({ focusedValue = value }) else null,
                     rowStart = index == 0,
                     rowEnd = index == options.lastIndex,
+                    focusRequester = if (index == 0) focusRequester else null,
                 ) { choose(value) }
             }
         }
@@ -1009,12 +1169,13 @@ private fun <T> Choices(
 
 /** Parental PIN on or off; either way goes through the PIN pad (issue #10). */
 @Composable
-private fun PinChoice(onPin: (on: Boolean) -> Unit) {
+private fun PinChoice(onPin: (on: Boolean) -> Unit, focusRequester: FocusRequester? = null) {
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         listOf(false to R.string.st_pin_off, true to R.string.st_pin_on).forEachIndexed { index, (on, label) ->
             Chip(
                 stringResource(label), on = AerialSettings.pinSet == on,
                 rowStart = index == 0, rowEnd = index == 1,
+                focusRequester = if (index == 0) focusRequester else null,
             ) {
                 if (AerialSettings.pinSet != on) onPin(on)
             }
@@ -1057,11 +1218,12 @@ private fun Chip(
     rowStart: Boolean = false,
     rowEnd: Boolean = false,
     enabled: Boolean = true,
+    focusRequester: FocusRequester? = null,
     onClick: () -> Unit,
 ) {
     val rail = LocalRailFocus.current
     Pressable(
-        onClick = { if (enabled) onClick() }, focusedScale = 1.06f,
+        onClick = { if (enabled) onClick() }, focusRequester = focusRequester, focusedScale = 1.06f,
         modifier = Modifier.focusProperties {
             if (rowStart) left = rail ?: FocusRequester.Cancel
             if (rowEnd) right = FocusRequester.Cancel
@@ -1123,6 +1285,7 @@ private fun ScreensaverChoice(
     contentEnabled: Boolean,
     systemTiming: Boolean,
     onFocusMode: (ScreensaverMode?) -> Unit,
+    firstFocus: FocusRequester? = null,
 ) {
     // Standby only where the guard can put the TV to sleep (issue #1436), or still chosen. While
     // the TV owns the screensaver, its own page offers sleep and the time, so Aerial does not.
@@ -1144,6 +1307,7 @@ private fun ScreensaverChoice(
                 onFocused = { onFocusMode(mode) },
                 rowStart = index == 0, rowEnd = !hasStart && index == modes.lastIndex,
                 enabled = contentEnabled,
+                focusRequester = if (index == 0) firstFocus else null,
             ) { Wallpapers.chooseScreensaver(mode) }
         }
         if (!sleep) Spacer(Modifier.width(6.dp))
@@ -1166,34 +1330,6 @@ private fun ScreensaverChoice(
                 GlyphIcon(Glyph.Play, fg, 14.dp)
                 if (!sleep) BasicText(start, style = Type.Body.copy(color = fg), maxLines = 1)
             }
-        }
-    }
-}
-
-@Composable
-private fun PhoneCard(url: String?, qr: ImageBitmap?) {
-    Column(Modifier.width(220.dp).padding(top = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(
-            Modifier.size(176.dp).smoothBackground(Color.White, 18.dp).padding(14.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (qr != null) {
-                Image(qr, contentDescription = null, contentScale = ContentScale.Fit, filterQuality = FilterQuality.None, modifier = Modifier.fillMaxSize())
-            } else {
-                GlyphIcon(Glyph.Offline, Color.Black.copy(alpha = 0.35f), 40.dp)
-            }
-        }
-        Spacer(Modifier.height(14.dp))
-        BasicText(stringResource(R.string.wp_phone_title), style = Type.Headline)
-        Spacer(Modifier.height(4.dp))
-        BasicText(
-            stringResource(if (url != null) R.string.wp_phone_body else R.string.wp_phone_offline),
-            style = Type.Caption.copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center),
-        )
-        if (url != null) {
-            Spacer(Modifier.height(6.dp))
-            // The whole address, token and all, to type into a computer's browser.
-            BasicText(url.removePrefix("http://"), style = Type.Caption.copy(color = Palette.SecondaryLabel))
         }
     }
 }

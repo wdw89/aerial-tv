@@ -104,6 +104,7 @@ import app.orchard.tv.ui.components.smoothMask
 import app.orchard.tv.ui.components.smoothRectPath
 import app.orchard.tv.system.DiagLog
 import app.orchard.tv.ui.theme.LocalReducedMotion
+import app.orchard.tv.ui.theme.LocalTouchMode
 import app.orchard.tv.ui.theme.Motion
 import app.orchard.tv.ui.theme.Type
 import app.orchard.tv.ui.components.DiagLayers
@@ -171,7 +172,11 @@ fun AppTile(
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
 
-    var focused by remember { mutableStateOf(false) }
+    var actualFocused by remember { mutableStateOf(false) }
+    val touchMode = LocalTouchMode.current
+    // Focus is kept after a touch so the next remote key starts from this tile; only its ring and
+    // lift wait for a key. The name stays, so a touch user can still tell the tiles apart.
+    val showFocus = actualFocused && !touchMode
     // Once per tile: a focused one drawn from its artwork before its face was made (issue #654).
     val rawLogged = remember { booleanArrayOf(false) }
     var pressed by remember { mutableStateOf(false) }
@@ -191,7 +196,7 @@ fun AppTile(
         targetValue = when {
             reduced -> 1f
             pressed -> PRESSED_SCALE
-            focused || moving -> FOCUSED_SCALE
+            showFocus || moving -> FOCUSED_SCALE
             else -> 1f
         },
         // Press answers immediately; focus settles on a spring so rapid D-pad presses retarget
@@ -201,7 +206,7 @@ fun AppTile(
         label = "tile-scale",
     )
     val liftState = animateFloatAsState(
-        targetValue = if (focused || moving) 1f else 0f,
+        targetValue = if (showFocus || moving) 1f else 0f,
         animationSpec = spring(dampingRatio = 1f, stiffness = 380f),
         label = "tile-lift",
     )
@@ -215,8 +220,8 @@ fun AppTile(
     // The frame comes on quickly with the zoom and goes off faster still, so moving along a row
     // never shows two frames at once. It grows out from the tile's edge to its place.
     val ringInState = animateFloatAsState(
-        targetValue = if (focused || moving) 1f else 0f,
-        animationSpec = if (focused || moving) spring(dampingRatio = 1f, stiffness = 700f) else spring(dampingRatio = 1f, stiffness = 2400f),
+        targetValue = if (showFocus || moving) 1f else 0f,
+        animationSpec = if (showFocus || moving) spring(dampingRatio = 1f, stiffness = 700f) else spring(dampingRatio = 1f, stiffness = 2400f),
         label = "tile-ring-in",
     )
     val ringIn by ringInState
@@ -225,6 +230,8 @@ fun AppTile(
     // the springs recomposed the whole tile and threw away its drawing cache.
     val showShadow by remember { derivedStateOf { liftState.value > 0.01f } }
     val showFrame by remember { derivedStateOf { ringState.value > 0.01f && ringInState.value > 0.01f } }
+    // The focused tile keeps its name after a touch even though its ring and lift stay away.
+    val nameLift = if (touchMode && actualFocused) 1f else lift
 
     // tvOS "jiggle" while the app is being moved.
     val wobble = if (moving && !reduced) {
@@ -302,8 +309,8 @@ fun AppTile(
                 }
                 .focusRequester(focusRequester)
                 .onFocusChanged {
-                    if (it.isFocused && !focused) Sounds.focusMoved()
-                    focused = it.isFocused
+                    if (it.isFocused && !actualFocused && !touchMode) Sounds.focusMoved()
+                    actualFocused = it.isFocused
                     if (it.isFocused) onFocused() else {
                         pressed = false
                         longPressJob?.cancel()
@@ -453,7 +460,7 @@ fun AppTile(
                             // Cut to the outline here too, not only by the layer: Redmi X50 (MiTV-NSOP0,
                             // Novatek, Android 9) showed the focused tile square-cornered as Back
                             // started the screensaver (issue #654). Only until the face is made.
-                            if (!rawLogged[0] && (focused || lift > 0.01f)) { rawLogged[0] = true; DiagLog.i("tile ${app.label} drawn before its face, ${pw}x$ph") }
+                            if (!rawLogged[0] && (showFocus || lift > 0.01f)) { rawLogged[0] = true; DiagLog.i("tile ${app.label} drawn before its face, ${pw}x$ph") }
                             clipPath(smoothRectPath(Rect(0f, 0f, pw.toFloat(), ph.toFloat()), Corner.toPx() * pw / size.width)) {
                                 drawImage(art.back, dstSize = IntSize(pw, ph), filterQuality = FilterQuality.Medium)
                             }
@@ -534,11 +541,11 @@ fun AppTile(
                 .graphicsLayer {
                     // Only the focused app shows its name. With every name shown, the others stay a
                     // little dimmer than the focused one.
-                    alpha = (if (AerialSettings.showAllNames) 0.7f + 0.3f * lift else lift) * opacity()
+                    alpha = (if (AerialSettings.showAllNames) 0.7f + 0.3f * nameLift else nameLift) * opacity()
                     // Keep the shadow outside the text bounds when the name is dimmed or fading.
                     compositingStrategy = CompositingStrategy.ModulateAlpha
                     // Sits just under the lifted tile, and rises into place as it appears.
-                    translationY = height.toPx() * (scale - 1f) / 2f - (1f - lift) * 6.dp.toPx() +
+                    translationY = height.toPx() * (scale - 1f) / 2f - (1f - nameLift) * 6.dp.toPx() +
                         if (nameOnPlate) 0f else ring * ringIn * (RingGap + RingWidth).toPx() * scale
                 },
         )

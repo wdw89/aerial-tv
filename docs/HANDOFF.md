@@ -2,6 +2,19 @@
 
 写给接手 Aerial 的人或 AI。先读这份，再读 [ARCHITECTURE.md](ARCHITECTURE.md) 和 [devices/](devices/)。
 
+## 未发布：传文件页与按需二维码（2026-12-12）
+
+- 「文件」改名为「传文件」：控制中心行、页面标题、手机页底部标签都是「传文件」（英文 `Transfer files` / 标签 `Transfer`）；副标题写明只显示手机发来的文件。电视上的「传文件」页左右分开：左边是文件列表/详情，右边常驻二维码；空收件箱左边提示扫右边。手机上传或删除后 `FileStore.onChange` 让左边马上刷新，不用手动点刷新。
+- 壁纸页照片组末尾加「用手机添加」卡片（没有照片时它就在每日一图后面），打开二维码弹层；手机页落到 `#looks`，照片和视频都在「壁纸与屏保」里处理。「用手机设置」页改用同一个 `PhoneQr` 组件，落到 `#home`。
+- `PhoneServer` 不再跟着个性化面板开关：`PhoneQr` 显示二维码时 `hold`，二维码离开后手机十分钟没有请求才 `release` 停端口；手机页每 6 秒轮询 `api/state` 会续期，上传中的请求不会被打断。端口从 8790 依次试到 8799，优先上次用过的，二维码和地址写实际端口；原版 Aerial 2.21（一直监听 8790）或 Lite 占着 8790 时新版用 8791。`Diagnostics` 的掩码改成任意 879x 端口。
+- 修了关掉再快速打开面板时异步 `stop()` 可能停掉新 server 的竞态；`PhoneQr` 还会在电视联网/断网时重做二维码。
+- 五语文案、README/官网、Issue 模板、`ARCHITECTURE.md`、`FILES.md`、`SCREENSAVER_VIDEOS.md` 同步；新增 `Glyph.Phone` / `Glyph.Plus`。
+- 验证（BRAVIA VH21，Android 12，`app.orchard.tv.probe` 2.21-probe-camera；户主的 `app.orchard.tv` 2.21 仍是默认桌面）：原版占着 8790 时 probe 的二维码显示 `192.168.31.216:8791/…`，手机页 `GET /` 200、`api/state` 正常，8790 仍是原版的 404；「传文件」左右分栏（左列表/详情、右二维码）、`#files` / `#looks` / `#home` 深链接（Chrome headless 读 DOM）、手机 API 上传后左边自动出现、手机删除后左边自动变空、壁纸「用手机添加」卡片和二维码弹层都在电视上截图看过；关掉「传文件」页后手机仍能 `api/state`（端口按十分钟宽限留着）。
+- 构建：`testStandardDebugUnitTest`、`assembleStandardRelease`、`assembleGuardRelease`、`assembleGuardCameraRelease`、`assembleStandardCameraRelease`（`-Pprobe`）、`:lite:assembleRelease` 通过。测试时把 probe 装到索尼上（覆盖原来的 camera probe），户主的正式包没动；`install-multiple` 要把 APK 和 `.dm` 都改名成 `aerial.apk` / `aerial.dm` 才匹配上，第二次装成 `speed-profile (install-dm)`。
+- 已加：二维码弹层关掉后等 220 ms 淡出再把焦点放回「用手机添加」卡片，索尼上验证过；电视断网/联网时 `PhoneQr` 会重做二维码。
+- 已验证十分钟空闲：最后一次手机请求十分钟后 8791 拒绝连接，`pidof app.orchard.tv.probe` 仍是活的（不是进程被杀）；重新打开「传文件」后同一个 `8791` 端口和 token 回来。（这次是 `stop()` 还在主线程的 build；最后把它挪到后台线程，计时和传实例没变，没有重新等十分钟。）
+- **没有验证**：真手机扫码（这次用 PC 的 curl/Chrome 代替）；其它四种语言的换行；TCL / 小米真机；Lite 的二维码仍是它自己的常开服务，没有改。
+
 ## 未发布：手机页传文件 / 电视「文件」（已合入 main，`accf4a3`）
 
 - 合入 main 后同步了新的设置页/手机页生命周期：Personalize 现在是两栏分类页（`9873a67`），手机页/`PhoneServer` 只在个性化面板打开时运行（`df8768b`），关闭后端口即停。**传文件时保持个性化面板开着**；电视端控制中心的「文件」页独立，不受影响。
@@ -23,14 +36,38 @@
 - 验证：standard / guard / standardCamera / guardCamera 和 Lite release 构建、lintVital，standard 单测通过。X95EK 真机没上机。本地仍是 2.21（170）、Lite 1.43（45）；上游 2.24 是 180、Lite 1.46（48）。
 - 构建 camera flavor 时新 worktree 需要本机 `app/libs/mxiangbridge.aar`（gitignore，来自主工作区；未提交）。
 
+## 未发布：个性化左栏触摸滚动 + 触摸后的焦点（2026-12-06）
+
+- 个性化两栏页的左栏以前是固定 `Column`：摄像头版比标准版多「摄像头提醒」一行，360 dp 高的面板放不下，「关于 Aerial」被裁在面板下沿，手指在左栏上下滑也滑不动。现在分类列表自己 `verticalScroll`（`SettingsRail`），「用手机设置」固定在最下面；标题也固定在顶部。
+- 触摸后焦点继续保留（下一次按键从手指离开的位置继续），但焦点环、磁贴放大和焦点音收起来，等下一次按键再出现：`LocalTouchMode` + `Pressable`/`AppTile`；`MainActivity.dispatchTouchEvent` 置真、`dispatchKeyEvent` 置假。没有 leanback 的触屏设备启动时就是触摸模式，电视（或带 leanback 的触屏电视）照旧显示焦点环。
+- 验证：Pixel Tablet AVD（Android 15，2560×1600，`Tablet35`）装 `standardCamera` probe（含「摄像头提醒」行）和 standard probe。左栏从底部上滑后「关于 Aerial」出现，「用手机设置」仍在底部；触摸打开控制中心/个性化时焦点环不出现，按一次 `DPAD_DOWN` 后焦点环和磁贴名称回来。`testStandardDebugUnitTest` 通过，standard / guard release 和 lintVital 通过。
+- **没有验证**：真机平板；电视上的遥控器手感（触摸模式只在触屏设备上打开，电视路径默认不变）；其他语言的换行。
+- 注意：模拟器 `Tablet35` 上仍装着 `app.orchard.tv.probe`，可直接打开看；关闭用 `adb -s emulator-5554 emu kill`。
+
+## 未发布：摄像头登录页双二维码（2026-12-12）
+
+- 电视「个性化 → 摄像头提醒 → 显示二维码」改成并排两个小米登录码：
+  - 左「查看摄像头」：`pass/serviceLogin?_json=true&sid=xiaomiio` 的登录码，扫码后用 `login.token`（用户 id + passToken）建米家会话，再读摄像头列表。
+  - 右「提醒授权」：沿用 OAuth 二维码，扫码换 MQTT token；第一次可能落到小米授权确认页，`CameraLoginActivity` 带同一会话 cookie 打开，成功后回调 QR 页（`EXTRA_FROM_QR`，不再尝试用 OAuth 的 passToken 建米家会话）。
+- 不再依赖「一个 OAuth 码同时建米家和提醒」：实际扫码后 OAuth 会话的 passToken 建米家会话失败时，以前提示去手机页输密码；现在米家会话由左边的码单独完成。
+- 摄像头设置页去掉手机页二维码（`PhoneCard`）和「手机页登录米家」说明；手机页入口仍在「个性化 → 用手机设置」。
+- `CameraQrLoginActivity` 两个码各自显示状态，两个都完成才自动关闭；「刷新二维码」只重开没完成的码；授权确认页盖在上面时 QR 页不销毁，返回后未完成的码可以继续/刷新。
+- 构建：`./gradlew -Pprobe assembleStandardCameraRelease`；BRAVIA VH21（192.168.31.216）装 armeabi-v7a 包 + APK 里的 `assets/aerial-dm/31.dm`，`dumpsys package dexopt` 为 `speed-profile (install-dm)`。
+- **没有验证**：真机扫两个码的完整流程（待户主扫描）、小米授权确认页回调和 QR 页恢复、其它语言文案。页面排版用 debug probe 在 BRAVIA 上看过（两个码并排；标题原先因整行宽度左对齐，已改成居中），release 包不导出该 Activity，不能从 adb 直接打开。
+- 后续（同一天，户主扫码后反馈）：
+  - 摄像头设置页顶部加一行「登录状态」：米家登录和提醒授权在同一行。两边都完成时显示「已登录 · 已授权」；只完成一边时显示「米家已登录 · 提醒未授权」/「提醒已授权 · 米家未登录」并带「显示二维码」按钮；都没完成时只显示按钮；`needsReauth` 时显示「需要重新登录」。`ON_RESUME` 时重读两个 store，扫码回来马上更新。顶部不再单独列摄像头数量（下面的默认摄像头/事件列表本来就有），列表是扫码后 `MiHomeSession.devices` 自动读取的，不是写死。
+  - `CameraHomeActivity` 的圆角遮罩原来用 `EVEN_ODD` 拼「矩形 + 圆」，把圆溢出到画面的那一瓣也填成了卡片底色，四角出现深色圆斑；改成 `Path.Op.DIFFERENCE` 只填角外，画面四个角与圆角边框对齐。
+  - probe 的悬浮窗权限：`adb shell appops set app.orchard.tv.probe SYSTEM_ALERT_WINDOW allow`。12:02 的 `show ... (overlay=false)` 是没给这个权限；同一分钟的「崩溃」是 release 重装把进程杀掉（system 日志 `app died, no saved state`），不是 App 崩溃。授予后待真机下一次宝宝哭声确认弹窗。
+  - 焦点统一：所有设置页从左边分类栏按右键进入右侧时，都落到该页第一项。`SettingsRail` 的 `right` 指向 `contentFocus`，各页把同一个 requester 挂在第一项上：摄像头页未登录时是「显示二维码」、已登录时是「显示提醒」第一个选项；壁纸页是第一张卡片；主屏幕/屏幕保护/家长控制/关于分别是第一个选项或按钮；天气和手机页没有可聚焦项，右键留在分类栏。之前是几何搜索，会跳到和分类行高度更近的下面几项。改完装到 BRAVIA 时电视已休眠，未上机验证。
+
 ## 摄像头提醒（2026-11-29，已合入 main，真机验证进行中）
 
 - 已合入 `main`（`d042810`）；设置页已并入两栏 Personalize 的「摄像头提醒」页，入口是 Aerial 右上角相机图标。
 - 新增 `standardCamera`/`guardCamera` flavor（minSdk 26）和 `camera/` 下的 Go bridge；普通 `standard`/`guard` 不打包 AAR/Paho，仍 3.1 MB 左右，摄像头 ABI 包 16.5–17.4 MB。
 - 已完成并验证：OAuth/米家会话存储（Keystore）、MQTT 连接和 C700 事件（`19/1` 每分钟、真实 `8/10`）、事件目录/策略单测、手机页状态和设置、TV 设置、Aerial 右上角相机快捷图标（不占 Home 磁贴）打开多画面网格（默认摄像头直接打开，Back 回网格，单独 task 出现在最近任务）、PIP 事件标题/操作副标题/右上右下/小中大、弹窗在模拟器上覆盖桌面和普通 App、OK/Back/超时、重启后服务恢复、Aerial 引擎在索尼 BRAVIA VH21 上解出 C700 1920×1080 H.265 首帧。网格现已改为 2×2/3 列 16:9 卡片墙（TextureView + 圆角遮罩、在线/离线圆点、空位提示），同一时间只播上一次全屏打开的那台（没有则第一台可用摄像头），其余显示「按 OK 查看」，避免和其他播放器抢解码器；门铃不唤醒直接显示「离线」。全屏播放器无顶部黑条，相机名/实时分辨率/云台提示在右上角，返回键在左下角，底部声音/画质/云台按钮自动隐藏；从弹窗按 OK 进入的是同一个播放器，且用 `NEW_TASK|MULTIPLE_TASK` 单独开 task，返回回到下面的 App；从网格进入的播放器留在 camera task，返回回网格。4C 3.5K 已按 MIoT `ptz-camera` 加入电机模型，和 C700 一样走 CS2 四向 `ptz.step`（实际转动待真机确认）。索尼上调试包名为 `app.orchard.tv.probe`，桌面名「Aerial 摄像头」，不覆盖户主的 `app.orchard.tv` 2.21。
-- 登录：个性化 →「摄像头提醒」→「在电视上登录」；`CameraLoginActivity` 用 WebView 登录小米账号，OAuth 和米家后台分别完成；手机页二维码仍保留。默认只开宝宝哭声，人形/移动/异响/宠物默认关。
+- 登录：个性化 →「摄像头提醒」→「扫码登录」；`XiaomiQrLogin` 生成 OAuth 二维码，扫码后换 MQTT token，并用同一会话的 passToken 建立米家会话；首次如果停在小米授权确认页，`CameraLoginActivity` 只用同一会话 cookie 显示确认页。手机页用米家用户名/密码登录；TV 上不输入密码。默认只开宝宝哭声，人形/移动/异响/宠物默认关。
 - 模拟器没有米家账号/摄像头局域网时，debug 包可用 `am start -n <pkg>/app.orchard.tv.camera.engine.CameraHomeActivity --ez fake true` 打开三台假数据的网格；播放器用 `CameraStreamActivity --ez fake true`。release 忽略 fake，且不导出这两个 Activity。
-- 未验证/待做：首次 OAuth 授权码和米家密码/验证码登录（需要户主在手机页操作）、模拟器到摄像头局域网（QEMU NAT 不通）、真实哭声端到端、儿童/长辈/权限弹窗矩阵、24 小时浸泡、目标电视（小米/TCL）上的悬浮窗焦点。详细步骤见 [camera-alerts.md](camera-alerts.md)。
+- 未验证/待做：真机上的扫码授权（模拟器已用真实账号验证 OAuth code → MQTT CONNACK；首次授权确认页、米家 restore/摄像头列表仍需真机确认）、米家密码/验证码登录（户主在手机页操作）、模拟器到摄像头局域网（QEMU NAT 不通）、真实哭声端到端、儿童/长辈/权限弹窗矩阵、24 小时浸泡、目标电视（小米/TCL）上的悬浮窗焦点。详细步骤见 [camera-alerts.md](camera-alerts.md)。模拟器上 `BootReceiver` 收到开机广播会把 MainActivity 拉到前台，测 QR 等内部 Activity 时等广播结束再开。
 
 ## 系统屏保归属（2026-12-02，未发布）
 

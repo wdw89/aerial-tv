@@ -17,8 +17,8 @@ body:
            `curl -fsSL https://aerial.qust.me/tools/report.sh | TV=<电视IP> bash`
            再跑自检（按主页键等，看 Aerial 能不能回来）/ then the self-test:
            `curl -fsSL https://aerial.qust.me/tools/selftest.sh | TV=<电视IP> bash`
-        2. 手机 / Phone：电视上「控制中心 → 个性化」扫二维码，手机页最下面「反馈问题 → 显示诊断信息 → 去 GitHub 反馈」，诊断信息会自动复制，粘贴到最下面一栏。
-           On the TV, Control Center → Personalize, scan the QR code; at the bottom of the phone page, Report a Problem → Show Diagnostics → Report on GitHub copies them; paste them into the last field.
+        2. 手机 / Phone：电视上「控制中心 → 个性化 → 用手机设置」扫二维码，手机页最下面「反馈问题 → 显示诊断信息 → 去 GitHub 反馈」，诊断信息会自动复制，粘贴到最下面一栏。
+           On the TV, Control Center → Personalize → Set up from a phone, scan the QR code; at the bottom of the phone page, Report a Problem → Show Diagnostics → Report on GitHub copies them; paste them into the last field.
 
         诊断信息不含账号、IP、Wi-Fi 名称、序列号和 App 列表，贴之前可以自己看一遍。
         The diagnostics hold no accounts, addresses, Wi-Fi names, serial numbers or app lists; read them before posting.

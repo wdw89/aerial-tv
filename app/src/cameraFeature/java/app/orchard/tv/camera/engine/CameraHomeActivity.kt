@@ -290,9 +290,13 @@ class CameraHomeActivity : Activity() {
                 paint.color = if (this@CameraCell.isFocused) Color.rgb(44, 46, 58) else Color.rgb(26, 27, 33)
                 fun corner(left: Float, top: Float, centerX: Float, centerY: Float) {
                     val mask = Path().apply {
-                        fillType = Path.FillType.EVEN_ODD
                         addRect(left, top, left + radius, top + radius, Path.Direction.CW)
-                        addCircle(centerX, centerY, radius, Path.Direction.CW)
+                        val inner = Path().apply {
+                            addCircle(centerX, centerY, radius, Path.Direction.CW)
+                        }
+                        // Keep only the corner outside the quarter circle; a symmetric difference
+                        // would also paint the circle's quarter that spills into the picture.
+                        op(inner, Path.Op.DIFFERENCE)
                     }
                     canvas.drawPath(mask, paint)
                 }

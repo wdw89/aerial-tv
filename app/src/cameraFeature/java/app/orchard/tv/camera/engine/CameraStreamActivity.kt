@@ -27,6 +27,7 @@ import app.orchard.tv.R
 import app.orchard.tv.camera.CameraAlertConfig
 import app.orchard.tv.camera.CameraAlertPrefs
 import app.orchard.tv.camera.CameraDevice
+import app.orchard.tv.camera.CameraModelSpec
 import app.orchard.tv.camera.CameraModels
 import app.orchard.tv.camera.MiHomeAuth
 import app.orchard.tv.camera.MiHomeAuthStore
@@ -41,7 +42,10 @@ class CameraStreamActivity : Activity(), SurfaceHolder.Callback {
     private val main = Handler(Looper.getMainLooper())
     private lateinit var root: FrameLayout
     private lateinit var topBar: LinearLayout
+    private lateinit var nameColumn: LinearLayout
     private lateinit var bottomBar: LinearLayout
+    private lateinit var ptzGroup: LinearLayout
+    private var ptzHint: TextView? = null
     private lateinit var errorCard: LinearLayout
     private lateinit var errorTitle: TextView
     private lateinit var title: TextView
@@ -87,7 +91,8 @@ class CameraStreamActivity : Activity(), SurfaceHolder.Callback {
         if (!fake) CameraAlertPrefs.setLastCamera(this, camera.did)
         cameraModel = camera.model
         cameraName = camera.name.ifBlank { camera.did }
-        motorised = CameraModels.motorised(camera.model)
+        motorised = CameraModels.motorised(camera.model) ||
+            CameraModelSpec.cached(this, camera.model) == true
         quality = intent.getStringExtra("quality") ?: CameraAlertPrefs.quality(this)
         listening = CameraAlertPrefs.sound(this)
         if (!fake) {
@@ -118,6 +123,11 @@ class CameraStreamActivity : Activity(), SurfaceHolder.Callback {
             status.text = getString(R.string.cam_live) + " · 1920×1080"
         }
         showControls()
+        // A model not in CameraModels: ask the public MIoT spec for ptz-camera and add the
+        // hint/buttons when it answers. The stream is already running meanwhile.
+        if (!motorised && !fake) {
+            CameraModelSpec.probe(this, cameraModel) { ptz -> if (ptz) enablePtz() }
+        }
     }
 
     private fun bottomScrim(): View = View(this).apply {
@@ -150,7 +160,7 @@ class CameraStreamActivity : Activity(), SurfaceHolder.Callback {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val names = LinearLayout(this).apply {
+        nameColumn = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = pill(0xB3000000.toInt(), 18)
             setPadding(dp(14), dp(8), dp(16), dp(9))
@@ -168,17 +178,10 @@ class CameraStreamActivity : Activity(), SurfaceHolder.Callback {
             textSize = 12f
             text = getString(R.string.cam_popup_connecting)
         }
-        names.addView(title)
-        names.addView(status)
-        if (motorised) {
-            names.addView(TextView(this).apply {
-                text = getString(R.string.cam_ptz_hint)
-                setTextColor(0xFFB8BCC6.toInt())
-                textSize = 11f
-                setPadding(0, dp(2), 0, 0)
-            })
-        }
-        topBar.addView(names, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        nameColumn.addView(title)
+        nameColumn.addView(status)
+        if (motorised) addPtzHint()
+        topBar.addView(nameColumn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         root.addView(topBar, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).apply {
             setMargins(0, dp(18), dp(20), 0)
         })
@@ -194,14 +197,42 @@ class CameraStreamActivity : Activity(), SurfaceHolder.Callback {
         qualityButton = PillButton("").apply { setOnClickListener { cycleQuality() } }
         bottomBar.addView(soundButton)
         bottomBar.addView(qualityButton)
-        if (motorised) {
-            bottomBar.addView(PillButton("←").apply { setOnClickListener { stream?.step("left") } })
-            bottomBar.addView(PillButton("↑").apply { setOnClickListener { stream?.step("up") } })
-            bottomBar.addView(PillButton("↓").apply { setOnClickListener { stream?.step("down") } })
-            bottomBar.addView(PillButton("→").apply { setOnClickListener { stream?.step("right") } })
+        ptzGroup = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
         }
+        bottomBar.addView(ptzGroup)
+        if (motorised) addPtzButtons()
         updateButtons()
         root.addView(bottomBar, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+    }
+
+    private fun addPtzHint() {
+        if (ptzHint != null) return
+        val hint = TextView(this).apply {
+            text = getString(R.string.cam_ptz_hint)
+            setTextColor(0xFFB8BCC6.toInt())
+            textSize = 11f
+            setPadding(0, dp(2), 0, 0)
+        }
+        ptzHint = hint
+        nameColumn.addView(hint)
+    }
+
+    private fun addPtzButtons() {
+        if (ptzGroup.childCount > 0) return
+        ptzGroup.addView(PillButton("←").apply { setOnClickListener { stream?.step("left") } })
+        ptzGroup.addView(PillButton("↑").apply { setOnClickListener { stream?.step("up") } })
+        ptzGroup.addView(PillButton("↓").apply { setOnClickListener { stream?.step("down") } })
+        ptzGroup.addView(PillButton("→").apply { setOnClickListener { stream?.step("right") } })
+    }
+
+    private fun enablePtz() {
+        if (motorised || isFinishing || isDestroyed) return
+        motorised = true
+        addPtzHint()
+        addPtzButtons()
+        showControls()
     }
 
     private fun buildBackButton() {

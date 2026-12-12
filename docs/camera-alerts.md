@@ -22,12 +22,15 @@ The camera build is separate from the launcher build; see `camera/README.md` for
    **Authorize with Xiaomi**. Sign in, approve, then copy the `?code=` from the address bar. The
    redirect to `homeassistant.local` is expected to fail; paste the whole address or just the code
    into Aerial and press **Save**. Choose the account region first (mainland China is `cn`).
-4. Sign in on the TV under **Personalize → Cameras → Sign in on TV**, or scan the phone-page code.
-   The TV sign-in uses one Xiaomi account: the OAuth authorization is exchanged for the alert token,
-   and the same session's pass token creates the separate Mi Home session for stream keys. If Xiaomi
-   does not leave a pass token, the alert token is kept and the page says to finish Mi Home on the
-   phone page. Switch a camera off to keep it out of the alert list. Baby cry is on by default;
-   person/motion/sound/pet are off until enabled.
+4. Sign in on the TV under **Personalize → Cameras → Show QR code**. The page shows two Xiaomi
+   login QRs side by side: the left one (**Live view**) creates the Mi Home session used for the
+   live picture and the camera list, and the right one (**Alert authorization**) exchanges the
+   OAuth code for the MQTT alert token. Scan both once with the Mi Home app or the Xiaomi account
+   app. The first alert scan may open Xiaomi's consent page once; the app hands the QR session's
+   cookies to that page. The camera page no longer shows the Aerial phone-page code; the phone
+   page keeps the Mi Home username/password form as a separate fallback. Switch a camera off to
+   keep it out of the alert list. Baby cry is on by default; person/motion/sound/pet are off
+   until enabled.
 5. Aerial shows a **camera icon in the top-right**, next to the network/Control Center pill. Open
    it for a wall of 16:9 cards (two columns up to four cameras, three above that). Only the camera
    last opened full screen is streamed; the others show **Press OK to view** and start only when
@@ -64,15 +67,26 @@ The camera build is separate from the launcher build; see `camera/README.md` for
   added to `app/src/main/assets/camera_events.json`; they can still be watched live. The C700 and
   C302/4C 3.5K are motorised in `CameraModels`; the C302 exposes `ptz-camera` in its MIoT spec, so it
   uses the same CS2 `{"operation":1..4}` step command as the C700.
-- The first Mi Home password/captcha login and the first OAuth code exchange still need a check
-  with the owner's account; the saved-session restore and the camera list were verified with the
-  test account.
+- The QR/OAuth API flow was checked against the real account with a probe: the OAuth code exchange
+  returned a token and MQTT answered CONNACK Success; a `sid=xiaomiio` QR's pass token was accepted
+  by `serviceLogin?sid=xiaomiio` and restored the Mi Home session. Xiaomi does not guarantee that
+  the OAuth session's pass token opens Mi Home, so the TV shows a Mi Home QR and an alert QR
+  instead of relying on one scan for both. The app's QR page, consent fallback, Mi Home restore and
+  camera list still need a real TV check; on the emulator the boot receiver kept bringing
+  MainActivity to the front during the UI test. The first alert scan may stop at Xiaomi's consent
+  page; `CameraLoginActivity` opens it with the QR session so the owner confirms once. The phone
+  page's Mi Home username/password and captcha/verify still need an owner check.
 - The grid keeps only one local stream, for the last camera opened full screen (or the first
   playable one), at SD quality; the 4C 3.5K uses the software H.265 decoder because its
   high-resolution profile is unreliable on the TV's hardware decoder. Other cards are stills with a
   **Press OK to view** hint and start only when opened, so the wall cannot exhaust the decoder or
   fight another player. A camera that Mi Home is already using shows a failure state until it is
   released.
+- A model not in `CameraModels` / `camera_events.json` is looked up once in the public MIoT
+  spec (`home.miot-spec.com/api/spec/<model>`): `ptz-camera` adds the PTZ controls and the event
+  names complete the alert catalog. The answers are cached in the app's files
+  (`model_specs.json`, `camera_events_auto.json`). Offline, the built-in list is used and an
+  unknown model stays video-only until a later lookup.
 - Battery cameras such as the doorbell are usually offline; the grid does not wake them or try to
   connect, and shows **Offline / 有人按门铃时上线** until the full-screen view is opened after a
   ring.

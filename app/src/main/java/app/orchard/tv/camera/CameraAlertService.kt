@@ -15,6 +15,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import app.orchard.tv.R
 import app.orchard.tv.settings.Restricted
+import kotlin.concurrent.thread
 
 /**
  * Keeps the Xiaomi cloud MQTT subscription alive while Aerial is not in front, and owns the
@@ -54,6 +55,12 @@ class CameraAlertService : Service() {
         }
         client = c
         c.start()
+        // Unknown models: complete the catalog from the public MIoT spec. MQTT starts now;
+        // an event that arrives before the fetch completes stays unknown and is logged.
+        val models = CameraAlertConfig.cameras(applicationContext).map { it.model }
+        thread(name = "camera-event-catalog", isDaemon = true) {
+            CameraEventCatalog.refresh(applicationContext, models)
+        }
     }
 
     @SuppressLint("NewApi")

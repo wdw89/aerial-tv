@@ -10,6 +10,8 @@ import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.os.StatFs
 import android.provider.MediaStore
 import android.provider.Settings
@@ -76,6 +78,19 @@ object FileStore {
     private const val CREATED = "created"
     private val createdLock = Any()
 
+    /** Told of every completed upload or delete on the main thread; the TV's Files screen listens. */
+    private val listeners = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
+    private val main = Handler(Looper.getMainLooper())
+
+    fun onChange(listener: () -> Unit) { listeners += listener }
+
+    fun removeOnChange(listener: () -> Unit) { listeners -= listener }
+
+    private fun changed() {
+        val notify = { listeners.forEach { it() } }
+        if (Looper.myLooper() == Looper.getMainLooper()) notify() else main.post(notify)
+    }
+
     private val storagePermissions = arrayOf(
         Manifest.permission.READ_EXTERNAL_STORAGE,
         Manifest.permission.WRITE_EXTERNAL_STORAGE,
@@ -113,26 +128,30 @@ object FileStore {
         val clean = cleanName(name) ?: return SaveResult.BadName
         val mime = mimeOf(clean, type)
         if (length > room(context)) return SaveResult.NoRoom
-        return if (Build.VERSION.SDK_INT >= 29) saveToMediaStore(context, input, length, clean, mime)
+        val result = if (Build.VERSION.SDK_INT >= 29) saveToMediaStore(context, input, length, clean, mime)
         else saveToDirectory(context, input, length, clean, mime)
+        if (result is SaveResult.Saved) changed()
+        return result
     }
 
     fun delete(context: Context, id: String): Boolean {
         // The id comes from the phone page. Only a file that is listed right now may be deleted.
         val file = list(context).firstOrNull { it.uri.toString() == id } ?: return false
-        return if (Build.VERSION.SDK_INT >= 29) {
+        val gone = if (Build.VERSION.SDK_INT >= 29) {
             runCatching { context.contentResolver.delete(file.uri, null, null) > 0 }
                 .onFailure { Log.w(TAG, "could not delete $id", it) }
                 .getOrDefault(false)
         } else {
             val target = file.path?.let { File(it) } ?: return false
-            val gone = target.delete()
-            if (gone) {
+            val removed = target.delete()
+            if (removed) {
                 forgetCreated(context, target.name)
                 MediaScannerConnection.scanFile(context, arrayOf(target.absolutePath), null, null)
             }
-            gone
+            removed
         }
+        if (gone) changed()
+        return gone
     }
 
     /** Copies an APK into Aerial's cache and returns the copy, or null when it cannot be read. */

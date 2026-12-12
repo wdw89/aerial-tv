@@ -14,11 +14,15 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -27,6 +31,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -38,6 +43,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -54,6 +60,7 @@ import app.orchard.tv.ui.components.consumeTaps
 import app.orchard.tv.ui.components.dismissOnTap
 import app.orchard.tv.ui.components.liquidGlass
 import app.orchard.tv.ui.home.MenuRow
+import app.orchard.tv.ui.phone.PhoneQr
 import app.orchard.tv.ui.theme.Glyph
 import app.orchard.tv.ui.theme.Motion
 import app.orchard.tv.ui.theme.Palette
@@ -113,6 +120,13 @@ fun FilesScreen(visible: Boolean, onOpen: (Intent) -> Unit, onClose: () -> Unit)
         loading = false
         // A file deleted on the phone page while this screen was closed takes the detail page with it.
         selected = selected?.let { old -> files.firstOrNull { it.uri == old.uri } }
+    }
+    // The phone may add a file while this screen is open: show it as it arrives.
+    DisposableEffect(visible) {
+        if (!visible) return@DisposableEffect onDispose { }
+        val listener: () -> Unit = { refreshKey++ }
+        FileStore.onChange(listener)
+        onDispose { FileStore.removeOnChange(listener) }
     }
     // Android 6-9: ask once when the inbox opens, as the phone page needs the permission.
     LaunchedEffect(visible, needsStorage) {
@@ -216,9 +230,11 @@ fun FilesScreen(visible: Boolean, onOpen: (Intent) -> Unit, onClose: () -> Unit)
             } else {
                 Column(
                     Modifier
-                        .width(600.dp)
+                        .width(840.dp)
                         .heightIn(max = 460.dp)
                         .consumeTaps()
+                        .focusProperties { onExit = { cancelFocusChange() } }
+                        .focusGroup()
                         .liquidGlass(24.dp)
                         .padding(24.dp),
                 ) {
@@ -244,108 +260,132 @@ fun FilesScreen(visible: Boolean, onOpen: (Intent) -> Unit, onClose: () -> Unit)
                     }
                     Spacer(Modifier.height(12.dp))
 
-                    val file = selected
-                    if (file == null) {
-                        if (needsStorage) {
-                            MenuRow(
-                                Glyph.Shield,
-                                stringResource(R.string.files_allow_storage),
-                                onClick = { storage.launch(FileStore.storagePermissions()) },
-                                focusRequester = first,
-                            )
-                            BasicText(
-                                stringResource(R.string.files_allow_storage_hint),
-                                style = Type.Caption.copy(color = Palette.SecondaryLabel),
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                            )
-                        }
-                        if (loading) {
-                            BasicText(
-                                stringResource(R.string.files_loading),
-                                style = Type.Caption.copy(color = Palette.SecondaryLabel),
-                            )
-                        } else if (files.isEmpty()) {
-                            BasicText(
-                                stringResource(R.string.files_empty),
-                                style = Type.Body.copy(color = Palette.SecondaryLabel),
-                            )
-                            MenuRow(
-                                Glyph.Download,
-                                stringResource(R.string.files_refresh),
-                                onClick = { refreshKey++ },
-                                focusRequester = if (needsStorage) null else first,
-                            )
-                        } else {
-                            Column(Modifier.weight(1f).verticalScroll(listScroll).latestBringIntoView(listScroll)) {
-                                files.forEachIndexed { index, entry ->
+                    Row(
+                        Modifier.fillMaxWidth().weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(24.dp),
+                    ) {
+                        Column(
+                            Modifier.weight(1f).fillMaxHeight().verticalScroll(listScroll).latestBringIntoView(listScroll),
+                        ) {
+                            val file = selected
+                            if (file == null) {
+                                if (needsStorage) {
                                     MenuRow(
-                                        glyphFor(entry),
-                                        entry.name,
-                                        onClick = { selected = entry; confirmDelete = false },
-                                        focusRequester = if (index == 0) first else null,
-                                        trailing = sizeText(context, entry.size),
+                                        Glyph.Shield,
+                                        stringResource(R.string.files_allow_storage),
+                                        onClick = { storage.launch(FileStore.storagePermissions()) },
+                                        focusRequester = first,
+                                    )
+                                    BasicText(
+                                        stringResource(R.string.files_allow_storage_hint),
+                                        style = Type.Caption.copy(color = Palette.SecondaryLabel),
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
                                     )
                                 }
-                                MenuRow(Glyph.Download, stringResource(R.string.files_refresh), onClick = { refreshKey++ })
-                            }
-                        }
-                    } else {
-                        Column(Modifier.weight(1f).verticalScroll(listScroll).latestBringIntoView(listScroll)) {
-                            MenuRow(Glyph.ChevronLeft, stringResource(R.string.files_back), onClick = { selected = null })
-                            Spacer(Modifier.height(8.dp))
-                            BasicText(file.name, style = Type.Title, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            BasicText(
-                                "${sizeText(context, file.size)} · ${file.mime}",
-                                style = Type.Caption.copy(color = Palette.SecondaryLabel),
-                                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            )
-                            BasicText(
-                                DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(file.modified)),
-                                style = Type.Caption.copy(color = Palette.SecondaryLabel),
-                            )
-                            Spacer(Modifier.height(12.dp))
-                            val previewable = file.mime.startsWith("image/") || isText(file)
-                            if (file.isApk) {
-                                MenuRow(Glyph.Bag, stringResource(R.string.files_install), onClick = { install(file) }, focusRequester = firstAction)
-                            }
-                            if (previewable) {
-                                MenuRow(
-                                    if (file.mime.startsWith("image/")) Glyph.Photo else Glyph.Info,
-                                    stringResource(R.string.files_view),
-                                    onClick = { preview(file) },
-                                    focusRequester = if (!file.isApk) firstAction else null,
-                                )
-                            }
-                            if (!file.isApk) {
-                                MenuRow(
-                                    Glyph.Move,
-                                    stringResource(R.string.files_open_with),
-                                    onClick = { open(file) },
-                                    // A file with neither Install nor View (a zip, a PDF) still needs a first control.
-                                    focusRequester = if (!previewable) firstAction else null,
-                                )
-                            }
-                            MenuRow(Glyph.Trash, stringResource(R.string.files_delete), destructive = true, onClick = { confirmDelete = true })
-                            if (confirmDelete) {
+                                if (loading) {
+                                    BasicText(
+                                        stringResource(R.string.files_loading),
+                                        style = Type.Caption.copy(color = Palette.SecondaryLabel),
+                                    )
+                                } else if (files.isEmpty()) {
+                                    BasicText(
+                                        stringResource(R.string.files_empty),
+                                        style = Type.Body.copy(color = Palette.SecondaryLabel),
+                                    )
+                                    BasicText(
+                                        stringResource(R.string.files_empty_hint),
+                                        style = Type.Caption.copy(color = Palette.SecondaryLabel),
+                                        modifier = Modifier.padding(top = 6.dp),
+                                    )
+                                    Spacer(Modifier.height(10.dp))
+                                    MenuRow(
+                                        Glyph.Download,
+                                        stringResource(R.string.files_refresh),
+                                        onClick = { refreshKey++ },
+                                        focusRequester = if (needsStorage) null else first,
+                                    )
+                                } else {
+                                    files.forEachIndexed { index, entry ->
+                                        MenuRow(
+                                            glyphFor(entry),
+                                            entry.name,
+                                            onClick = { selected = entry; confirmDelete = false },
+                                            focusRequester = if (index == 0) first else null,
+                                            trailing = sizeText(context, entry.size),
+                                        )
+                                    }
+                                    MenuRow(Glyph.Download, stringResource(R.string.files_refresh), onClick = { refreshKey++ })
+                                }
+                            } else {
+                                MenuRow(Glyph.ChevronLeft, stringResource(R.string.files_back), onClick = { selected = null })
+                                Spacer(Modifier.height(8.dp))
+                                BasicText(file.name, style = Type.Title, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 BasicText(
-                                    stringResource(R.string.files_delete_confirm, file.name),
-                                    style = Type.Callout.copy(color = Palette.Red),
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                    "${sizeText(context, file.size)} · ${file.mime}",
+                                    style = Type.Caption.copy(color = Palette.SecondaryLabel),
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 )
-                                MenuRow(
-                                    Glyph.Trash,
-                                    stringResource(R.string.files_delete),
-                                    destructive = true,
-                                    focusRequester = confirmAction,
-                                    onClick = { delete(file) },
+                                BasicText(
+                                    DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(file.modified)),
+                                    style = Type.Caption.copy(color = Palette.SecondaryLabel),
                                 )
-                                MenuRow(Glyph.ChevronLeft, stringResource(R.string.files_cancel), onClick = { confirmDelete = false })
+                                Spacer(Modifier.height(12.dp))
+                                val previewable = file.mime.startsWith("image/") || isText(file)
+                                if (file.isApk) {
+                                    MenuRow(Glyph.Bag, stringResource(R.string.files_install), onClick = { install(file) }, focusRequester = firstAction)
+                                }
+                                if (previewable) {
+                                    MenuRow(
+                                        if (file.mime.startsWith("image/")) Glyph.Photo else Glyph.Info,
+                                        stringResource(R.string.files_view),
+                                        onClick = { preview(file) },
+                                        focusRequester = if (!file.isApk) firstAction else null,
+                                    )
+                                }
+                                if (!file.isApk) {
+                                    MenuRow(
+                                        Glyph.Move,
+                                        stringResource(R.string.files_open_with),
+                                        onClick = { open(file) },
+                                        // A file with neither Install nor View (a zip, a PDF) still needs a first control.
+                                        focusRequester = if (!previewable) firstAction else null,
+                                    )
+                                }
+                                MenuRow(Glyph.Trash, stringResource(R.string.files_delete), destructive = true, onClick = { confirmDelete = true })
+                                if (confirmDelete) {
+                                    BasicText(
+                                        stringResource(R.string.files_delete_confirm, file.name),
+                                        style = Type.Callout.copy(color = Palette.Red),
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                    )
+                                    MenuRow(
+                                        Glyph.Trash,
+                                        stringResource(R.string.files_delete),
+                                        destructive = true,
+                                        focusRequester = confirmAction,
+                                        onClick = { delete(file) },
+                                    )
+                                    MenuRow(Glyph.ChevronLeft, stringResource(R.string.files_cancel), onClick = { confirmDelete = false })
+                                }
+                            }
+                            message?.let {
+                                Spacer(Modifier.height(8.dp))
+                                BasicText(it, style = Type.Caption.copy(color = Palette.SecondaryLabel), maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
                         }
-                    }
-                    message?.let {
-                        Spacer(Modifier.height(8.dp))
-                        BasicText(it, style = Type.Caption.copy(color = Palette.SecondaryLabel), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        // The phone page stays on the right the whole time: sending files and watching
+                        // them arrive are the same screen.
+                        Column(
+                            Modifier.width(220.dp).fillMaxHeight(),
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            PhoneQr(
+                                tab = "files",
+                                title = stringResource(R.string.files_qr_title),
+                                body = stringResource(R.string.files_qr_body),
+                            )
+                        }
                     }
                 }
             }

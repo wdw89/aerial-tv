@@ -9,6 +9,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,6 +33,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import app.orchard.tv.system.Sounds
 import app.orchard.tv.ui.theme.LocalReducedMotion
+import app.orchard.tv.ui.theme.LocalTouchMode
 import app.orchard.tv.ui.theme.Motion
 
 fun KeyEvent.isSelect(): Boolean = when (nativeKeyEvent.keyCode) {
@@ -41,7 +43,14 @@ fun KeyEvent.isSelect(): Boolean = when (nativeKeyEvent.keyCode) {
 }
 
 class PressState {
-    var focused by mutableStateOf(false)
+    internal var actualFocused by mutableStateOf(false)
+    internal var touchMode by mutableStateOf(false)
+
+    /**
+     * Visual focus. It follows the focus owner, except after a touch: the next remote key then
+     * starts from the control the finger left and the ring comes back with it.
+     */
+    val focused: Boolean get() = actualFocused && !touchMode
     var pressed by mutableStateOf(false)
 
     /** The press under way came from the remote; a finger on the control must not end it. */
@@ -85,6 +94,8 @@ fun Pressable(
     content: @Composable BoxScope.(PressState) -> Unit,
 ) {
     val state = remember { PressState() }
+    val touchMode = LocalTouchMode.current
+    SideEffect { state.touchMode = touchMode }
     val ownRequester = remember { FocusRequester() }
     val requester = focusRequester ?: ownRequester
     val click by rememberUpdatedState(onClick)
@@ -103,8 +114,8 @@ fun Pressable(
         modifier
             .focusRequester(requester)
             .onFocusChanged {
-                if (it.isFocused && !state.focused) Sounds.focusMoved()
-                state.focused = it.isFocused
+                if (it.isFocused && !state.actualFocused && !touchMode) Sounds.focusMoved()
+                state.actualFocused = it.isFocused
                 if (!it.isFocused) {
                     state.pressed = false
                     state.byKey = false

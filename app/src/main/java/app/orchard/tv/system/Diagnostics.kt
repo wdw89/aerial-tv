@@ -19,7 +19,6 @@ import app.orchard.tv.guard.GuardSetup
 import app.orchard.tv.guard.HomeGuardService
 import app.orchard.tv.settings.AerialSettings
 import app.orchard.tv.update.Updates
-import app.orchard.tv.wallpaper.PhoneServer
 import app.orchard.tv.wallpaper.Wallpapers
 import org.json.JSONArray
 import org.json.JSONObject
@@ -277,11 +276,12 @@ object Diagnostics {
 
     private val IPV4 = Regex("""(?<![\w.])(\d{1,3}\.){3}\d{1,3}(?![\w.])""")
     private val MAC = Regex("""(?i)\b([0-9a-f]{2}:){5}[0-9a-f]{2}\b""")
-    private val PHONE_PAGE = Regex(""":${PhoneServer.PORT}/\w+""")
+    /** Any port in the phone page's range, then its eight-character token. */
+    private val PHONE_PAGE = Regex(""":\d{4,5}/[a-z2-9]{8}""")
 
     /** Addresses out of a log line: a film URL's host stays, a LAN or peer address does not. */
     fun mask(line: String): String = line
-        .replace(PHONE_PAGE, ":${PhoneServer.PORT}/<token>")
+        .replace(PHONE_PAGE, ":<port>/<token>")
         .replace(IPV4, "<ip>")
         .replace(MAC, "<mac>")
 }

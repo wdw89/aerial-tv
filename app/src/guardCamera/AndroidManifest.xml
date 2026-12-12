@@ -14,6 +14,14 @@
             android:screenOrientation="landscape"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density" />
         <activity
+            android:name="app.orchard.tv.camera.CameraQrLoginActivity"
+            android:label="@string/cam_login_qr_title"
+            android:exported="${cameraExported}"
+            android:excludeFromRecents="true"
+            android:screenOrientation="landscape"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density" />
+
+        <activity
             android:name="app.orchard.tv.camera.CameraLoginActivity"
             android:label="@string/cam_login_tv_title"
             android:exported="${cameraExported}"

@@ -29,12 +29,14 @@ import java.net.URLDecoder
 import kotlin.concurrent.thread
 
 /**
- * One Xiaomi account sign-in for the TV: the OAuth page is opened in a WebView, and after the
- * authorization code comes back the same page's passToken is used to create the separate Mi Home
- * session. The two tokens still go to their separate stores, but the owner signs in only once.
+ * Xiaomi's one-time consent page for the alert OAuth client. [CameraQrLoginActivity] opens it
+ * with the native QR session's cookies when the redirect stops there; the authorization code is
+ * exchanged and the result tells the QR page that alerts are authorized.
  *
- * If Xiaomi does not leave a passToken cookie, the alert authorization is kept and the owner is
- * told to finish Mi Home on the phone page; nothing is silently half-configured.
+ * Opened without [EXTRA_FROM_QR] it is also a full sign-in: after the code comes back the same
+ * page's passToken is used to create the separate Mi Home session. If Xiaomi leaves no passToken
+ * cookie, the alert authorization is kept and the owner is told to finish Mi Home on the phone
+ * page; nothing is silently half-configured.
  */
 class CameraLoginActivity : Activity() {
     private val main = Handler(Looper.getMainLooper())
@@ -121,13 +123,34 @@ class CameraLoginActivity : Activity() {
         root.addView(status, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
             bottomMargin = dp(28)
         })
+        val startUrl = intent.getStringExtra(EXTRA_URL)
+        val cookieText = intent.getStringExtra(EXTRA_COOKIES)
+        if (!cookieText.isNullOrEmpty()) seedCookies(cookieText)
         setContentView(root)
         showStatus(getString(R.string.cam_login_opening))
         runCatching {
-            webView.loadUrl(XiaomiOAuth.authUrl(MqttAuthStore.deviceId(this)))
+            webView.loadUrl(startUrl ?: XiaomiOAuth.authUrl(MqttAuthStore.deviceId(this)))
         }.onFailure {
             showStatus(getString(R.string.cam_login_web_failed))
         }
+    }
+
+    /**
+     * The native QR flow already has the login cookies. The consent page is the only part that
+     * needs a browser, so copy that session into the WebView before loading it.
+     */
+    private fun seedCookies(raw: String) {
+        val manager = CookieManager.getInstance()
+        manager.setAcceptCookie(true)
+        raw.split(';').forEach { part ->
+            val pair = part.trim()
+            if (pair.contains('=')) {
+                manager.setCookie("https://account.xiaomi.com", "$pair; path=/")
+                manager.setCookie("https://xiaomi.com", "$pair; path=/")
+                manager.setCookie("https://sts.api.io.mi.com", "$pair; path=/")
+            }
+        }
+        manager.flush()
     }
 
     /** The OAuth redirect is deliberately an unreachable host; the code is what matters. */
@@ -148,6 +171,15 @@ class CameraLoginActivity : Activity() {
                 ui {
                     showStatus(getString(R.string.cam_login_alert_failed, oauth.exceptionOrNull()?.message ?: ""))
                     handling = false
+                }
+                return@thread
+            }
+            // Opened from the QR page: the Mi Home session has its own QR there.
+            if (intent.getBooleanExtra(EXTRA_FROM_QR, false)) {
+                ui {
+                    showStatus(getString(R.string.cam_qr_alert_ok))
+                    setResult(RESULT_OK)
+                    main.postDelayed({ finish() }, 1200)
                 }
                 return@thread
             }
@@ -204,8 +236,12 @@ class CameraLoginActivity : Activity() {
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
-    private companion object {
-        const val REGION = "cn"
-        const val TAG = "CameraLogin"
+    companion object {
+        /** A ready-made Xiaomi page (normally the one-time consent page) and its session cookies. */
+        const val EXTRA_URL = "app.orchard.tv.camera.extra.URL"
+        const val EXTRA_COOKIES = "app.orchard.tv.camera.extra.COOKIES"
+        const val EXTRA_FROM_QR = "app.orchard.tv.camera.extra.FROM_QR"
+        private const val REGION = "cn"
+        private const val TAG = "CameraLogin"
     }
 }

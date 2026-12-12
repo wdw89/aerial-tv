@@ -395,7 +395,7 @@ private fun MainPage(
         )
         // What the phone sent: Download/Aerial, with an install action for APKs.
         MenuRow(
-            Glyph.Folder,
+            Glyph.Phone,
             stringResource(R.string.cc_files),
             onClick = { vm.overlay = Overlay.Files },
         )

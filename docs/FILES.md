@@ -44,16 +44,16 @@ when its state has no `files` list.
 
 ## Phone page
 
-A new **Files** tab accepts any number of files. Each one is sent in its own request with its name
+A **Transfer** tab accepts any number of files. Each one is sent in its own request with its name
 and MIME type in the query string; the page shows the name, size, and a delete button. The tab also
 shows how much room is left and, on Android 6–9, whether the TV still needs the storage permission.
 Dropping a file on the page sends photos to the wallpaper tab, videos to the screensaver tab, and
-everything else to Files.
+everything else to Transfer.
 
 ## TV screen
 
-Control Center → **Files** lists the name and size of each file; selecting one opens a detail page
-with its type, date, and actions:
+Control Center → **Transfer files** lists the name and size of each file; selecting one opens a
+detail page with its type, date, and actions:
 
 - **APK**: an **Install** action; the system installer shows the package name and version. The APK
   is copied to Aerial's cache and handed to the system installer as a `content://` FileProvider URI
@@ -71,9 +71,12 @@ only enough to use what the phone sent.
 ## Security
 
 - The phone page keeps the existing 8-character per-TV token; it is the only way to reach the
-  upload endpoints. The page is served only while the TV's Personalize sheet is open (the QR card
-  is on its Phone page); closing the sheet stops the port. Keep it open while sending. The TV's
-  Files screen works independently of it.
+  upload endpoints. The port starts when a QR code is on screen — the Transfer files page (the QR
+  stays on the right), the wallpaper card, or Set up from a phone — and closes ten minutes after
+  the last phone request once no QR is showing. A phone tab left open polls the page every six
+  seconds, so it keeps the port up; closing it lets the port close on its own. The server tries
+  8790–8799, so a probe build or Lite beside the installed Aerial does not have to share 8790.
+  The TV's Transfer files screen works independently of it.
 - File names are reduced to a single path component, control characters and `\/:*?"<>|` removed,
   and cut to 120 characters with the extension kept.
 - Uploads are written to a temporary name and renamed only when complete. MediaStore entries stay

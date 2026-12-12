@@ -6,6 +6,8 @@ import android.graphics.Color
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import androidx.core.content.getSystemService
 import app.orchard.tv.apps.AppCatalog
@@ -62,21 +64,45 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.Inet4Address
 import java.security.SecureRandom
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * The page a phone opens after scanning the TV's QR code: choose a wallpaper and the screensaver,
  * send photos, give an app's tile a picture of one's own, and name the weather's city. Choosing
  * pictures or typing a place with a remote is slow; with a phone it is not.
  *
- * It listens on the local network while Personalize is open (see [listen]), and every address carries a
- * random token shown only on the TV (the QR code and the address under it), so another device on
- * the network cannot use it by guessing. The token stays the same from one start to the next.
+ * It listens while a QR code for it is on screen (see [hold]) and for a while after the last phone
+ * request, and every address carries a random token shown only on the TV (the QR code and the
+ * address under it), so another device on the network cannot use it by guessing. The token stays the
+ * same from one start to the next.
  */
 private val CAMERA_REGIONS = setOf("cn", "de", "i2", "ru", "sg", "us")
 
-class PhoneServer private constructor(private val context: Context, private val token: String) : NanoHTTPD(PORT) {
+class PhoneServer private constructor(
+    private val context: Context,
+    private val token: String,
+    port: Int,
+) : NanoHTTPD(port) {
+
+    /** When the phone last said anything, by [SystemClock.elapsedRealtime]; the idle stop uses it. */
+    @Volatile
+    var lastActivity = SystemClock.elapsedRealtime()
+
+    /** Requests being read right now: an upload may outlive the idle timeout. */
+    val activeRequests = AtomicInteger(0)
 
     override fun serve(session: IHTTPSession): Response {
+        lastActivity = SystemClock.elapsedRealtime()
+        activeRequests.incrementAndGet()
+        try {
+            return handle(session)
+        } finally {
+            lastActivity = SystemClock.elapsedRealtime()
+            activeRequests.decrementAndGet()
+        }
+    }
+
+    private fun handle(session: IHTTPSession): Response {
         val prefix = "/$token"
         val uri = session.uri
         if (!uri.startsWith(prefix)) return text(Response.Status.NOT_FOUND, "Not found")
@@ -799,34 +825,94 @@ class PhoneServer private constructor(private val context: Context, private val 
 
     companion object {
         const val PORT = 8790
+        private const val PORT_TRIES = 10
         private const val TAG = "AerialPhone"
         /** Enough for a batch of phone photos at full size. */
         private const val MAX_UPLOAD = 200L * 1024 * 1024
         /** As for an input's name: Home's caption has room for about this much. */
         private const val FOLDER_NAME_MAX = 24
+        /** How long a QR may be gone before the port closes, with no phone asking either. */
+        private const val IDLE_MS = 10 * 60 * 1000L
 
         @Volatile
         private var running: PhoneServer? = null
+        /** QR codes on screen: the port stays while one is. */
+        private var visible = 0
+        private val main = Handler(Looper.getMainLooper())
+        private val idleCheck = Runnable {
+            checkIdle()?.let { server ->
+                // Off the main thread: NanoHTTPD joins its listener thread when it stops.
+                Thread { runCatching { server.stop() }.onFailure { Log.w(TAG, "could not stop", it) } }.start()
+            }
+        }
 
         /**
-         * Listens while Personalize is open: WallpaperSheet starts it on open and stops it on
-         * dismiss, so the port is not open while the viewer is elsewhere. On every interface: the
-         * address the TV has may change, the page stays the same.
+         * A QR code for this server is on screen. [start] still has to listen; both are separate
+         * so a retry can ask for an address again without counting as another QR.
+         */
+        @Synchronized
+        fun hold() {
+            visible++
+            running?.lastActivity = SystemClock.elapsedRealtime()
+            scheduleIdleCheck()
+        }
+
+        /** The QR left the screen. The port stays for [IDLE_MS] unless a phone keeps using it. */
+        @Synchronized
+        fun release() {
+            if (visible > 0) visible--
+            running?.lastActivity = SystemClock.elapsedRealtime()
+            scheduleIdleCheck()
+        }
+
+        private fun scheduleIdleCheck() {
+            main.removeCallbacks(idleCheck)
+            main.postDelayed(idleCheck, 30_000)
+        }
+
+        @Synchronized
+        private fun checkIdle(): PhoneServer? {
+            val server = running ?: return null
+            val now = SystemClock.elapsedRealtime()
+            if (visible > 0 || server.activeRequests.get() > 0 || now - server.lastActivity < IDLE_MS) {
+                main.postDelayed(idleCheck, 30_000)
+                return null
+            }
+            running = null
+            return server
+        }
+
+        /**
+         * Listens on the first free port from [PORT], or on the port it used last time first so a
+         * bookmarked address stays the same. The full app and Lite, or a probe build beside the
+         * installed one, do not have to share 8790. On every interface: the address the TV has may
+         * change, the page stays the same.
          */
         @Synchronized
         fun listen(context: Context): PhoneServer? {
             running?.let { if (it.isAlive) return it }
-            return runCatching {
-                PhoneServer(context.applicationContext, token(context)).also {
-                    it.start(SOCKET_READ_TIMEOUT, true)
-                    running = it
+            val prefs = context.getSharedPreferences("phone_page", Context.MODE_PRIVATE)
+            val preferred = prefs.getInt("port", PORT).takeIf { it in PORT until PORT + PORT_TRIES } ?: PORT
+            val ports = listOf(preferred) + (PORT until PORT + PORT_TRIES).filter { it != preferred }
+            for (port in ports) {
+                val server = PhoneServer(context.applicationContext, token(context), port)
+                val started = runCatching { server.start(SOCKET_READ_TIMEOUT, true) }.isSuccess
+                if (started) {
+                    running = server
+                    prefs.edit().putInt("port", port).apply()
+                    scheduleIdleCheck()
+                    return server
                 }
-            }.onFailure { Log.w(TAG, "could not listen", it) }.getOrNull()
+                runCatching { server.stop() }
+            }
+            Log.w(TAG, "could not listen on $PORT..${PORT + PORT_TRIES - 1}")
+            return null
         }
 
-        /** Stops the page; called when the sheet that shows the QR closes. */
+        /** Stops the page now and forgets the codes on screen; an ordinary close uses [release]. */
         @Synchronized
         fun stop() {
+            visible = 0
             val server = running ?: return
             running = null
             runCatching { server.stop() }.onFailure { Log.w(TAG, "could not stop", it) }
@@ -836,7 +922,9 @@ class PhoneServer private constructor(private val context: Context, private val 
         fun start(context: Context): String? {
             val ip = lanAddress(context) ?: return null
             val server = listen(context) ?: return null
-            return "http://$ip:$PORT/${server.token}/"
+            val port = server.listeningPort
+            if (port <= 0) return null
+            return "http://$ip:$port/${server.token}/"
         }
 
         /**

@@ -30,7 +30,8 @@ app/src/main/java/app/orchard/tv/
 │   ├── home/KidsMode.kt     儿童与长辈模式的设置面板（KidsSetupSheet）和锁屏（KidsLockScreen）
 │   ├── home/Screensaver.kt  屏保 UI：航拍（Media3 ExoPlayer，见 wallpaper/AerialStream.kt）/ 照片（Ken Burns）/ 时钟
 │   ├── control/ControlCenter.kt  控制中心：按钮、音量/亮度滑块、「个性化」入口、有新版本时的提示和升级说明页、底部版本号；信号源页（只负责切换）和信号源设置页（显示在主屏幕、开机时打开）
-│   └── files/FilesScreen.kt  文件收件箱：列表、刷新、打开、安装 APK、删除、图片/文本预览
+│   ├── phone/PhoneQr.kt     手机页二维码、地址和重试；显示时持有 PhoneServer，隐藏后等手机十分钟没请求再停；二维码弹层
+│   └── files/FilesScreen.kt  传文件：左边文件列表/详情，右边常驻二维码；打开、安装 APK、删除、图片/文本预览
 ├── files/
 │   └── FileStore.kt         手机页的通用文件收件箱：公共 Download/Aerial（Android 10+ MediaStore，5–9 直接写），名称/大小/空间检查，APK 交给系统安装器
 ├── wallpaper/
@@ -38,7 +39,7 @@ app/src/main/java/app/orchard/tv/
 │   ├── Gradients.kt         14 张 Mac 风格内置壁纸（山丘、沙丘、海、波浪、光晕），在电视上按实际分辨率画
 │   ├── Images.kt            解码裁剪、首页压暗烘焙、抖动、box blur
 │   ├── Aerials.kt           读取 assets/aerials.json（Apple 航拍目录）；AerialFormats：这台电视能播哪档画质
-│   └── PhoneServer.kt       NanoHTTPD 手机配置页 + 二维码生成；只在个性化面板打开时监听，关闭即停止
+│   └── PhoneServer.kt       NanoHTTPD 手机配置页 + 二维码生成；显示二维码时监听，二维码消失后手机十分钟没请求就停（8790–8799）
 ├── settings/
 │   ├── Restricted.kt        儿童与长辈模式（Kids and Elders，SharedPreferences "restricted"）：给谁用、显示的 App、其他 App 拦不拦、时间规则 `KidsTime`、今天的用量（见「儿童与长辈模式」）
 │   └── AerialSettings.kt    Aerial 自己的偏好（SharedPreferences "settings"）：焦点样式 FocusStyle（默认高对比度）、固定到主屏幕的信号源、开机信号源、屏保开始时间、家长密码（SHA-256，解锁 10 分钟或按 HOME 重新上锁）
@@ -85,7 +86,7 @@ site/update/                        电视升级页二维码打开的页面：�
 
 ## 摄像头提醒（camera flavor）
 
-- 入口：Aerial 右上角的相机快捷图标（`CameraPill`，和网络/控制中心胶囊并排），打开多摄像头网格；不占 Home 磁贴。账号登录也在个性化 →「摄像头提醒」的「在电视上登录」：`CameraLoginActivity` 用 WebView 完成小米 OAuth，再从同一会话的 passToken 建立米家会话；手机页二维码保留作后备。摄像头页是 Aerial 内部 Activity，Sony 长按 HOME 的已安装应用列表不会列出它（不需要、也不做 launcher alias）。设置入口：个性化 → 摄像头提醒（新两栏设置页的独立一页）；手机页「更多」→ 摄像头提醒。开关默认关，Android 8 以下不显示。
+- 入口：Aerial 右上角的相机快捷图标（`CameraPill`，和网络/控制中心胶囊并排），打开多摄像头网格；不占 Home 磁贴。账号登录在个性化 →「摄像头提醒」的「扫码登录」：`XiaomiQrLogin` 从 OAuth 授权页走 `serviceLogin`/`longPolling/loginUrl` 拿二维码，扫码后换 MQTT token，并用同一会话的 passToken 建立米家会话；首次如果停在小米授权确认页，`CameraLoginActivity` 只负责用同一会话 cookie 显示并确认一次。手机页保留米家用户名/密码登录，TV 上不输入密码。摄像头页是 Aerial 内部 Activity，Sony 长按 HOME 的已安装应用列表不会列出它（不需要、也不做 launcher alias）。设置入口：个性化 → 摄像头提醒（新两栏设置页的独立一页）；手机页「更多」→ 摄像头提醒。开关默认关，Android 8 以下不显示。
 - 事件：`CameraAlertService` 是 `specialUse` 前台服务，从 `MainActivity.startWork` 和 `BootReceiver` 启动；Paho v5 连接 `cn-ha.mqtt.io.mi.com:8883`，订阅 `device/<did>/up/event_occured/#`。
 - 授权：`MqttAuthStore` 保存 OAuth access/refresh token（Android Keystore AES-GCM）；`MiHomeAuthStore` 单独保存米家 `userId`/`passToken`。两者不能互换（1.3 探针：OAuth 调 `miss_get_vendor` 返回 404/401，米家 token 连 MQTT 被拒）。
 - 事件目录：`app/src/main/assets/camera_events.json`，C700 国内 `8/7` / 国际 `8/1`；未知事件只记日志，不猜成哭声。
@@ -165,7 +166,7 @@ Logo 的大小统一：先在 256×256 的采样里找出 Logo 的范围，再�
 
 ## 个性化：壁纸、屏保、焦点样式、天气
 
-控制中心的「个性化」打开 `WallpaperSheet`：左边是固定分类栏（壁纸、主屏幕、屏幕保护程序、天气、家长密码、关于、用手机设置），右边只显示选中分类的设置（`SettingsPage` / `SettingsRail`）。打开时焦点在左栏，右键进内容、左键回分类；每一行最左边的控件和每个 `ActionChip` 通过 `LocalRailFocus` 回到栏项。分类里的内容：壁纸（三列缩略图网格：航拍、每日一图、我的照片（两张以上时加「每天换」）、6 张内置图 `Wallpapers.FEATURED_BUILTINS`、跟随 App；以前的每日图和其余内置图只在被选中时出现；行下面一条说明跟着聚焦的卡片变）、主屏幕（三张卡片：布局/第二排/底板/App 名称/隐藏的 App；时钟位置和大小；焦点样式和按键声音）、屏幕保护程序（在电视的屏保设置里选 Aerial：有系统屏保页面的电视只显示拥有者状态和跳转，不再提供开始时间；没有系统屏保的电视仍由 Aerial 计时）、天气（只读）、家长密码（`PinChoice` 和儿童/长辈模式）、关于（版本和更新）。每组卡片下面一条说明：焦点所在那一行的；一行里各选项意思不同的（焦点样式、按键声音、效果、屏保类型）说明跟着焦点所在的选项，不按已选的值（#1782，Lite 同样）。除壁纸外都是 tvOS 设置那样的分组卡片，一行一个设置，左边名称、右边选项；每组下面一条说明，跟着组里聚焦的那一行变（`Group` / `SettingRow`），说明区固定两行高，焦点移动时面板不跳。天气的城市在手机页设置；「用手机设置」页是原来的手机扫码卡片。
+控制中心的「个性化」打开 `WallpaperSheet`：左边是固定分类栏（壁纸、主屏幕、屏幕保护程序、天气、家长密码、关于、用手机设置），右边只显示选中分类的设置（`SettingsPage` / `SettingsRail`）。打开时焦点在左栏，右键进内容、左键回分类；每一行最左边的控件和每个 `ActionChip` 通过 `LocalRailFocus` 回到栏项。分类里的内容：壁纸（三列缩略图网格：航拍、每日一图、我的照片（两张以上时加「每天换」）、6 张内置图 `Wallpapers.FEATURED_BUILTINS`、跟随 App；以前的每日图和其余内置图只在被选中时出现；行下面一条说明跟着聚焦的卡片变）、主屏幕（三张卡片：布局/第二排/底板/App 名称/隐藏的 App；时钟位置和大小；焦点样式和按键声音）、屏幕保护程序（在电视的屏保设置里选 Aerial：有系统屏保页面的电视只显示拥有者状态和跳转，不再提供开始时间；没有系统屏保的电视仍由 Aerial 计时）、天气（只读）、家长密码（`PinChoice` 和儿童/长辈模式）、关于（版本和更新）。每组卡片下面一条说明：焦点所在那一行的；一行里各选项意思不同的（焦点样式、按键声音、效果、屏保类型）说明跟着焦点所在的选项，不按已选的值（#1782，Lite 同样）。除壁纸外都是 tvOS 设置那样的分组卡片，一行一个设置，左边名称、右边选项；每组下面一条说明，跟着组里聚焦的那一行变（`Group` / `SettingRow`），说明区固定两行高，焦点移动时面板不跳。天气的城市在手机页设置；「用手机设置」页是手机扫码卡片（`PhoneQr`，带 `#home`），壁纸照片组末尾的「用手机添加」卡片打开同一个二维码（带 `#looks`），「传文件」页右边常驻二维码（带 `#files`）。
 
 「隐藏的 App」在「主屏幕」分类里：点开是原来的 `HiddenAppsSheet`，返回回到个性化并落回这一行；设了家长密码时先输密码。
 
@@ -214,8 +215,8 @@ Logo 的大小统一：先在 256×256 的采样里找出 Logo 的范围，再�
 
 ## 手机配置（PhoneServer）
 
-NanoHTTPD 监听 8790 端口，路径前缀是 8 位随机令牌（每次打开面板都重新生成，二维码里带着）。只在个性化面板打开时运行（`WallpaperSheet` 调 `PhoneServer.start`，关闭时 `PhoneServer.stop`）；手机页的地址带 8 位令牌，面板关掉端口就停。接口：`GET /` 页面、`GET api/state`、`GET thumb/<id>`、`POST api/wallpaper|screensaver|delete`（表单）、`POST api/upload`（multipart，可多张）；`GET tile/<包名>`（磁贴现在的样子）、`POST api/icon`（multipart：`app` 加一张图片）、`POST api/icon/reset`、`POST api/weather/city`（`name`）、`POST api/weather/auto`、`POST api/folder/name`（`id`、`name`，Home 活着时经 `AppCatalog.renameFolder` 改名）、`POST api/app/name`（`app`、`name`：App 存进 `AppNames`，信号源存进 `SourceLooks`）、`POST api/source/pin`（`id`、`pinned=1|0`，经 `AppCatalog.pinSource`）、`POST api/layout`（`op` = move / movein / hide / unhide / folder / unfolder / ungroup，加 `key`、`target`、`folder`，经 `AppCatalog.layout`；家长密码开着时不给 unhide，`api/state` 的 `layout.hidden` 也是空的）、`POST api/files/send`（请求体就是文件，`name`/`type` 在地址里）、`POST api/files/delete`（`id`）。页面底部四个标签（主屏幕、壁纸与屏保、文件、更多；Lite 没有文件，隐藏这个标签），操作单张照片或单个磁贴用底部弹层。页面在 `assets/web/index.html`。
-- **文件收件箱**（`files/FileStore.kt`）：手机页的 Files 标签把请求体直接写到公共 `Download/Aerial`。Android 10+ 用 `MediaStore.Downloads`，`IS_PENDING` 到最后一字节才发布，不需要存储权限；Android 5–9 直接写目录，Android 6–9 需要 `WRITE_EXTERNAL_STORAGE`，并在 `files` 偏好里记下自己创建的文件名，只列这些（避免把户主或 U 盘放进来的文件当成收件箱内容）。单文件最多 2 GB，始终留 1 GiB；名称按单段路径清洗，重名在 5–9 上加 `(1)`。控制中心的「文件」页（`ui/files/FilesScreen.kt`）只列这个收件箱：APK 复制到缓存后交给系统安装器（Android 8+ 先查 `canRequestPackageInstalls`），图片和文本在应用内预览，其他文件用系统应用打开，删除带确认。不提供复制/移动/重命名/U 盘浏览，完整文件管理交给别的 App。Lite 共用手机页但没有这个收件箱，页面在 state 没有 `files` 时隐藏 Files 标签。
+NanoHTTPD 监听 8790–8799 中第一个空闲端口（优先上次用过的，地址尽量不变），路径前缀是 8 位随机令牌（同一安装固定不变，二维码里带着）。「传文件」页右边常驻二维码（左边是文件列表/详情），壁纸页的「用手机添加」卡片、以及个性化「用手机设置」页也会显示；`PhoneQr`（`ui/phone/PhoneQr.kt`）显示二维码时 `PhoneServer.hold`，离开后手机十分钟没有请求才 `PhoneServer.release` 停端口，手机页每 6 秒轮询 `api/state` 会一直续期，上传中的请求也不会被打断。8790 被原版 Aerial 或 Lite 占着时用下一个端口，二维码和地址里写实际端口。接口：`GET /` 页面、`GET api/state`、`GET thumb/<id>`、`POST api/wallpaper|screensaver|delete`（表单）、`POST api/upload`（multipart，可多张）；`GET tile/<包名>`（磁贴现在的样子）、`POST api/icon`（multipart：`app` 加一张图片）、`POST api/icon/reset`、`POST api/weather/city`（`name`）、`POST api/weather/auto`、`POST api/folder/name`（`id`、`name`，Home 活着时经 `AppCatalog.renameFolder` 改名）、`POST api/app/name`（`app`、`name`：App 存进 `AppNames`，信号源存进 `SourceLooks`）、`POST api/source/pin`（`id`、`pinned=1|0`，经 `AppCatalog.pinSource`）、`POST api/layout`（`op` = move / movein / hide / unhide / folder / unfolder / ungroup，加 `key`、`target`、`folder`，经 `AppCatalog.layout`；家长密码开着时不给 unhide，`api/state` 的 `layout.hidden` 也是空的）、`POST api/files/send`（请求体就是文件，`name`/`type` 在地址里）、`POST api/files/delete`（`id`）。二维码可以带 `#home`、`#looks`、`#files`，手机页直接落到对应标签。页面底部四个标签（主屏幕、壁纸与屏保、传文件、更多；Lite 没有传文件，隐藏这个标签），操作单张照片或单个磁贴用底部弹层。页面在 `assets/web/index.html`。
+- **文件收件箱**（`files/FileStore.kt`）：手机页的「传文件」标签把请求体直接写到公共 `Download/Aerial`。Android 10+ 用 `MediaStore.Downloads`，`IS_PENDING` 到最后一字节才发布，不需要存储权限；Android 5–9 直接写目录，Android 6–9 需要 `WRITE_EXTERNAL_STORAGE`，并在 `files` 偏好里记下自己创建的文件名，只列这些（避免把户主或 U 盘放进来的文件当成收件箱内容）。单文件最多 2 GB，始终留 1 GiB；名称按单段路径清洗，重名在 5–9 上加 `(1)`。控制中心的「传文件」页（`ui/files/FilesScreen.kt`）只列这个收件箱：APK 复制到缓存后交给系统安装器（Android 8+ 先查 `canRequestPackageInstalls`），图片和文本在应用内预览，其他文件用系统应用打开，删除带确认。不提供复制/移动/重命名/U 盘浏览，完整文件管理交给别的 App。手机传完或删掉时 `FileStore.onChange` 让开着的页面马上刷新。Lite 共用手机页但没有这个收件箱，页面在 state 没有 `files` 时隐藏「传文件」标签。
 
 - **自定义图标**：图片裁成 16:9、1280×720 存成 PNG，有这张图的 App 直接当横幅画（`AppCatalog.entry`，排在系统 App 自绘磁贴前面）。磁贴缓存的键里带着图片的修改时间；`CustomIcons.version` 给 Compose 用；`HomeViewModel` 用 `CustomIcons.onChange` 回调重新加载 App（PR #997：Compose 窗口停着时手机上传也要通知到；这个文件和 Lite 共用，不能用协程/StateFlow）。手机页的磁贴预览 `/tile/` 有自定义图时直接读保存的图，`Cache-Control: no-store`。电视上的长按菜单里有「恢复默认图标」。包名必须是已安装的 App，同时也保证它是一个合法的文件名。
 - **文件夹**（像 tvOS）：长按菜单「移到文件夹」→ 选已有的文件夹或「新建文件夹」。新文件夹占这个 App 原来的位置，名字按 App 自动起（系统 App 叫「系统应用」，其他叫「文件夹」，重名加数字），可在文件夹的长按菜单里从预设名字（`folder_names`）中改；电视上没有好用的输入法，所以不做自由输入。文件夹在 `LayoutStore` 的排序里占一个 `folder:<id>` 键，里面的 App 不再出现在排序里；存成 JSON（`folders`），只记包名。文件夹磁贴是 `folderEntry`，画面是 `TileArtFactory.forFolder`：半透明底板上三乘三排最多九个 App 的缩略图，只在里面的 App 变了时重画。打开文件夹是全屏的 `FolderView`：主屏模糊变暗，上面是名字和同样大小的磁贴；在里面长按，菜单第一项是「移出文件夹」（放到文件夹后面）而不是「移动」，关掉菜单回到文件夹。最后一个 App 移出后文件夹自动消失；「解散文件夹」把里面的 App 按顺序放回文件夹的位置。浮层（菜单、文件夹）关闭时，Compose 会先把焦点交给浮层下面的磁贴，所以打开时记下要回到哪个磁贴（`focusAfterOverlay`、`FolderView` 的 `menuKey`）。小米 MFTR0 上验证过：新建、放入、打开、文件夹里的菜单、重命名、移出、解散，测完排列和原来一样。
@@ -309,6 +310,8 @@ NanoHTTPD 监听 8790 端口，路径前缀是 8 位随机令牌（每次打开�
 给带触摸屏的商用大屏和平板用，遥控器的逻辑不变。
 
 - `Pressable` 和 `AppTile` 用 `detectTapGestures`：点一下先把焦点移过去再触发；磁贴长按打开长按菜单。触摸事件只发给按下时所在的控件，所以长按后抬起手指不会选中菜单第一项，和遥控器「只在本控件上开始的按压」一致。拖动一旦变成滚动，点按就取消。
+- 触摸后焦点仍然保留（下一次按键从手指离开的位置继续），但焦点环、磁贴放大和焦点音收起来，等下一次按键再出现：`LocalTouchMode` 由 `MainActivity` 在 `dispatchTouchEvent` / `dispatchKeyEvent` 里切换，`Pressable` 和 `AppTile` 只看它决定是否画焦点；没有 leanback 的触屏设备启动时就是触摸模式。触摸点按控件仍然先移焦点再触发，只是不显示焦点环。
+- 个性化两栏：左侧分类栏自己可以触摸上下滑动（`SettingsRail` 里的 `verticalScroll`），「用手机设置」固定在底部。摄像头版比标准版多一行分类，360 dp 高的面板放不下；以前最后一项被裁在面板下沿，手指在左栏滑也滑不动。
 - 网格用 `draggable` 拖动 `HomeScreen` 里同一个 `scroll`（不用 `verticalScroll`/`scrollable`，它们会响应焦点的 bringIntoView），松手按速度惯性滑动。拖过之后 `dragged` 为真，滚动不再跟随焦点行；按任意遥控器键（返回键除外）恢复。返回键在拖过的网格上先回第一排。
 - 浮层：面板加 `consumeTaps()`，外面的遮罩加 `dismissOnTap()`，点外面等于按返回。没显示的浮层不能挂 pointerInput，否则会挡住首页的所有触摸。
 - 移动模式下点某个磁贴把 App 移到那里，点这个 App 本身或空白处完成。提示文字按 `Configuration.touchscreen` 显示带触屏的版本。

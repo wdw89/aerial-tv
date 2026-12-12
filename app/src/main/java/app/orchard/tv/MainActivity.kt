@@ -38,6 +38,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -69,6 +72,7 @@ import app.orchard.tv.ui.home.LiveFilm
 import app.orchard.tv.ui.home.saverCarriesWallpaper
 import app.orchard.tv.ui.home.asFocusedTile
 import app.orchard.tv.ui.theme.LocalReducedMotion
+import app.orchard.tv.ui.theme.LocalTouchMode
 import app.orchard.tv.ui.home.TileFaces
 import app.orchard.tv.ui.theme.FontWarmup
 import app.orchard.tv.ui.theme.canvasDensity
@@ -160,6 +164,9 @@ class MainActivity : ComponentActivity() {
      * starts for real when the user is unlocked.
      */
     private var locked = false
+
+    /** True while the last input was a touch; see [LocalTouchMode]. */
+    private var touchMode by mutableStateOf(false)
 
     private val unlocked = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = startReal(null)
@@ -292,6 +299,10 @@ class MainActivity : ComponentActivity() {
         TileArtFactory.useCanvasDensity(canvasDensity(resources.displayMetrics) * uhd)
         Sounds.init(this)
         val reducedMotion = Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+        // A touch-first device starts without a focus ring; a remote (or a TV with a touch panel,
+        // which declares leanback) keeps it.
+        touchMode = !packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) &&
+            resources.configuration.touchscreen != Configuration.TOUCHSCREEN_NOTOUCH
 
         // The home screen paints every pixel itself; a window background would be one more
         // full-screen fill per frame for the TV's GPU. Only until Home's first frame, the backdrop
@@ -323,7 +334,11 @@ class MainActivity : ComponentActivity() {
                 density = canvasDensity(resources.displayMetrics),
                 fontScale = LocalDensity.current.fontScale,
             )
-            CompositionLocalProvider(LocalReducedMotion provides reducedMotion, LocalDensity provides canvas) {
+            CompositionLocalProvider(
+                LocalReducedMotion provides reducedMotion,
+                LocalDensity provides canvas,
+                LocalTouchMode provides touchMode,
+            ) {
                 HomeScreen(
                     vm = vm,
                     onLaunch = ::launch,
@@ -891,6 +906,15 @@ class MainActivity : ComponentActivity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (locked) return super.dispatchKeyEvent(event)
+        // The remote is back: focus rings may show again. Volume keys are not navigation, and a
+        // tablet's side buttons must not light up a tile. See LocalTouchMode.
+        if (event.action == KeyEvent.ACTION_DOWN &&
+            event.keyCode != KeyEvent.KEYCODE_VOLUME_UP &&
+            event.keyCode != KeyEvent.KEYCODE_VOLUME_DOWN &&
+            event.keyCode != KeyEvent.KEYCODE_VOLUME_MUTE
+        ) {
+            touchMode = false
+        }
         if (event.keyCode == dreamWokeKey) {
             DiagLog.i("key ${KeyEvent.keyCodeToString(event.keyCode)} #${event.repeatCount} is the rest of the press that woke the dream")
             if (event.action == KeyEvent.ACTION_UP) { dreamWokeKey = -1; return true }
@@ -940,6 +964,9 @@ class MainActivity : ComponentActivity() {
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (locked) return super.dispatchTouchEvent(event)
+        // Keep focus (the remote starts where the finger left off) but drop its ring until a key
+        // comes. See LocalTouchMode.
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) touchMode = true
         restartIdleTimer()
         // As with keys: the touch that ends the screensaver only ends it, through to the lift.
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {

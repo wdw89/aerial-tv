@@ -56,6 +56,13 @@ object Motion {
 /** True when the TV's animator scale is 0 ("remove animations"). Motion collapses to fades. */
 val LocalReducedMotion = staticCompositionLocalOf { false }
 
+/**
+ * True while the last input came from the touch screen. Focus is still kept, so the next remote
+ * key starts from wherever the finger left off, but the focus ring, lift and focus sound stay out
+ * of the way until a key arrives. A remote-only TV never sets this.
+ */
+val LocalTouchMode = staticCompositionLocalOf { false }
+
 // Inter has an optical size axis. Text sizes get the 14pt master, display sizes the 32pt master,
 // the way SF Pro switches between Text and Display. Font variations need Android 8.0; before that
 // every weight would come out as Inter Regular, so those TVs use the system's Roboto instead.
