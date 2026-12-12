@@ -36,11 +36,10 @@ import java.util.Locale
 
 /**
  * Whether a newer release is out (issues #24, #76). Most owners stay on the version they installed
- * and report bugs fixed long ago. Aerial reads the latest release's tag from the
- * website (reachable in China, unlike GitHub); Control Center then names the new version and says
- * how to update. Nothing is downloaded or installed in the background: only when the owner picks
- * "Download and Install" does Aerial fetch the new APK and hand it to the system installer
- * ([install]).
+ * and report bugs fixed long ago. Aerial reads the latest release's tag from this fork's GitHub
+ * (version.txt on main); Control Center then names the new version and says how to update. Nothing
+ * is downloaded or installed in the background: only when the owner picks "Download and Install"
+ * does Aerial fetch the new APK and hand it to the system installer ([install]).
  *
  * Home and network events check at most every three hours; opening Control Center shortens that
  * to ten minutes. Failed checks retry while Home is in front (#912).
@@ -48,8 +47,8 @@ import java.util.Locale
 object Updates {
     private const val TAG = "AerialUpdates"
     private const val PREFS = "updates"
-    private const val VERSION_URL = "https://aerial.qust.me/download/version.txt"
-    private const val NOTES_URL = "https://aerial.qust.me/download/notes.json"
+    private const val VERSION_URL = "https://raw.githubusercontent.com/wdw89/aerial-tv/main/version.txt"
+    private const val NOTES_URL = "https://raw.githubusercontent.com/wdw89/aerial-tv/main/notes.json"
 
     /**
      * A source that delivers less than [STALL_BYTES] in [STALL_MS] is given up for the next one
@@ -174,10 +173,26 @@ object Updates {
         c.connectTimeout = 8_000
         c.readTimeout = 10_000
         return try {
-            c.inputStream.use { it.readBytes().decodeToString() }
+            c.inputStream.use { readBounded(it, MAX_TEXT_BYTES).decodeToString() }
         } finally {
             c.disconnect()
         }
+    }
+
+    private const val MAX_TEXT_BYTES = 512 * 1024
+
+    private fun readBounded(input: java.io.InputStream, maxBytes: Int): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(8 * 1024)
+        var total = 0
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) break
+            total += n
+            if (total > maxBytes) error("response exceeded $maxBytes bytes")
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
     }
 
     // ---- Installing the new version from Control Center ----
@@ -197,18 +212,21 @@ object Updates {
     }
 
     enum class Failure {
-        /** Neither the website nor GitHub gave a complete APK. */
+        /** This fork's GitHub did not give a complete APK. */
         Download,
         /** The TV lets no app hand an APK to its installer, or has no installer to hand it to. */
         Blocked,
-        /** This copy is not the official package or not signed with the official key. */
+        /** This copy is not this build's package or not signed with its key. */
         NotOfficial,
         /** The downloaded APK is no newer than this one (the website not yet updated). */
         NotNewer,
     }
 
-    /** The official package. Copies renamed for one firmware (OPPO, see docs/devices) cannot update from the release. */
-    private const val PACKAGE = "app.orchard.tv"
+    /**
+     * This build's package: the official one, or the side-by-side fork build's. Copies renamed
+     * for one firmware (OPPO, see docs/devices) cannot update from the release.
+     */
+    private val PACKAGE = BuildConfig.APPLICATION_ID
 
     /** Whether this copy can update itself from the release at all. */
     fun canInstall(context: Context): Boolean = context.packageName == PACKAGE
@@ -587,7 +605,7 @@ object Updates {
      */
     @Volatile var testApk: File? = null
 
-    /** The website first (reachable in China), then GitHub. Returns the APK's info once it parses. */
+    /** This fork's GitHub release. Returns the APK's info once it parses. */
     private suspend fun downloadFrom(context: Context, file: File): PackageInfo? {
         testApk?.takeIf { it.isFile }?.let { test ->
             file.parentFile?.mkdirs()
@@ -595,10 +613,9 @@ object Updates {
             if (Build.VERSION.SDK_INT < 24) file.setReadable(true, false)
             return verify(context, file)
         }
-        val name = "aerial-${BuildConfig.FLAVOR}.apk"
+        val name = "aerial-${BuildConfig.FLAVOR}${BuildConfig.UPDATE_ASSET_SUFFIX}.apk"
         val sources = listOf(
-            "https://aerial.qust.me/download/$name",
-            "https://github.com/pengchujin/aerial-tv/releases/latest/download/$name",
+            "https://github.com/wdw89/aerial-tv/releases/latest/download/$name",
         )
         for (url in sources) {
             val ok = runCatching { download(url, file) }
@@ -642,13 +659,19 @@ object Updates {
     }
 
     /** Fetches [url] into [part], from its end when it has bytes already and the server takes a range. */
+    private val partValidator = java.util.concurrent.ConcurrentHashMap<String, String>()
+
     private suspend fun fetch(url: String, part: File) {
         val from = part.length()
         val c = URL(url).openConnection() as HttpURLConnection
         LegacyUpdateTls.configure(appContext, c)
         c.connectTimeout = 10_000
         c.readTimeout = 20_000
-        if (from > 0) c.setRequestProperty("Range", "bytes=$from-")
+        val validator = partValidator[part.path]
+        if (from > 0) {
+            c.setRequestProperty("Range", "bytes=$from-")
+            if (validator != null) c.setRequestProperty("If-Range", validator)
+        }
         // A throttled route can keep the TLS handshake up and deliver a byte now and then, so no
         // read() ever blocks long enough to time out and the progress bar sits at 0% for good
         // (issue #390, FFALCON/TCL on China Unicom). So the bytes are counted, not each read timed.
@@ -656,9 +679,16 @@ object Updates {
         var windowFrom = 0L
         try {
             val code = c.responseCode
+            if (code == 416) {
+                part.delete()
+                partValidator.remove(part.path)
+                error("HTTP 416")
+            }
             // A server that ignores the range sends it all again: start over.
             val append = from > 0 && code == HttpURLConnection.HTTP_PARTIAL
             if (code != HttpURLConnection.HTTP_OK && !append) error("HTTP $code")
+            val tag = c.getHeaderField("ETag") ?: c.getHeaderField("Last-Modified")
+            if (tag != null) partValidator[part.path] = tag else if (!append) partValidator.remove(part.path)
             val length = c.contentLength.toLong()
             val total = if (length < 0) -1L else if (append) from + length else length
             var done = if (append) from else 0L
@@ -701,17 +731,19 @@ object Updates {
         return info.takeIf { it.packageName == context.packageName }
     }
 
-    /** Whether [apk] is signed like this copy. If the archive's signers cannot be read, the installer decides. */
+    /** Whether [apk] is signed like this copy. Fails closed when signers cannot be read. */
     @Suppress("DEPRECATION")
-    private fun sameSigner(context: Context, apk: PackageInfo): Boolean {
+    internal fun sameSigner(context: Context, apk: PackageInfo): Boolean {
         val pm = context.packageManager
         fun signers(info: PackageInfo?): Set<String>? {
-            val sigs = if (Build.VERSION.SDK_INT >= 28) info?.signingInfo?.apkContentsSigners else info?.signatures
+            val sigs = if (Build.VERSION.SDK_INT >= 28) {
+                info?.signingInfo?.let { si -> si.apkContentsSigners?.takeIf { it.isNotEmpty() } ?: si.signingCertificateHistory }
+            } else info?.signatures
             return sigs?.takeIf { it.isNotEmpty() }?.map { it.toCharsString() }?.toSet()
         }
-        val theirs = signers(apk) ?: return true
+        val theirs = signers(apk) ?: return false
         val flags = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
-        val ours = signers(runCatching { pm.getPackageInfo(context.packageName, flags) }.getOrNull()) ?: return true
+        val ours = signers(runCatching { pm.getPackageInfo(context.packageName, flags) }.getOrNull()) ?: return false
         return theirs == ours
     }
 

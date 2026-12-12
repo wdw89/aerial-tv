@@ -108,6 +108,9 @@ class PhoneServer private constructor(
         if (!uri.startsWith(prefix)) return text(Response.Status.NOT_FOUND, "Not found")
         val path = uri.removePrefix(prefix).ifEmpty { "/" }
         return runCatching {
+            if (session.method == Method.POST && badOrigin(session)) {
+                return text(Response.Status.FORBIDDEN, "Forbidden")
+            }
             // In Kids and Elders mode the page changes nothing without the parental PIN: anyone on
             // the network with the address (a child with a phone) could otherwise undo the mode.
             // The page sends it with each change once it is entered (header X-Aerial-Pin).
@@ -437,7 +440,7 @@ class PhoneServer private constructor(
     }
 
     private fun page(): String = context.assets.open("web/index.html").bufferedReader().use { it.readText() }
-        .replace("{{DEVICE}}", Build.MODEL.replace("_", " "))
+        .replace("{{DEVICE}}", escapeHtml(Build.MODEL.replace("_", " ")))
 
     private fun state(): JSONObject {
         val list = JSONArray()
@@ -718,11 +721,18 @@ class PhoneServer private constructor(
     }
 
     // NanoHTTPD writes the whole body to the cache before we see it; keep a stray or hostile
-    // upload from filling the TV's storage (#57).
-    private fun tooLarge(session: IHTTPSession): Boolean =
-        (session.headers["content-length"]?.toLongOrNull() ?: 0L) > MAX_UPLOAD
+    // upload from filling the TV's storage (#57). Chunked or missing Content-Length is rejected.
+    private fun tooLarge(session: IHTTPSession, limit: Long = MAX_UPLOAD): Boolean =
+        isBodyTooLarge(session.headers, limit)
+
+    private fun badOrigin(session: IHTTPSession): Boolean {
+        val origin = session.headers["origin"]?.takeIf { it.isNotBlank() } ?: return false
+        val host = session.headers["host"]?.takeIf { it.isNotBlank() } ?: return true
+        return !sameOriginHost(origin, host)
+    }
 
     private fun form(session: IHTTPSession): Map<String, String> {
+        if (tooLarge(session, MAX_FORM_BODY)) error("form body too large")
         session.parseBody(HashMap())
         return session.parameters.mapValues { it.value.firstOrNull().orEmpty() }
     }
@@ -733,6 +743,7 @@ class PhoneServer private constructor(
      * The parental PIN, from the phone. Five wrong in a row and none is taken for a minute, so that
      * the 10 000 four-digit PINs cannot be tried from a phone in a few minutes.
      */
+    @Synchronized
     private fun pinOk(pin: String?): Boolean {
         val now = SystemClock.elapsedRealtime()
         if (pin.isNullOrEmpty() || now < pinRestUntil) return false
@@ -740,8 +751,8 @@ class PhoneServer private constructor(
         if (++pinMisses >= 5) { pinMisses = 0; pinRestUntil = now + 60_000L }
         return false
     }
-    @Volatile private var pinMisses = 0
-    @Volatile private var pinRestUntil = 0L
+    private var pinMisses = 0
+    private var pinRestUntil = 0L
 
     /** Kids and Elders mode as the page shows it: on or not, the day's time, a lock. */
     private fun kidsState(): JSONObject {
@@ -829,8 +840,38 @@ class PhoneServer private constructor(
         private const val TAG = "AerialPhone"
         /** Enough for a batch of phone photos at full size. */
         private const val MAX_UPLOAD = 200L * 1024 * 1024
+        private const val MAX_FORM_BODY = 64L * 1024
         /** As for an input's name: Home's caption has room for about this much. */
         private const val FOLDER_NAME_MAX = 24
+
+        internal fun isBodyTooLarge(headers: Map<String, String>, limit: Long = MAX_UPLOAD): Boolean {
+            val te = headers["transfer-encoding"].orEmpty()
+            if (te.contains("chunked", ignoreCase = true)) return true
+            val raw = headers["content-length"] ?: return false
+            val len = raw.trim().toLongOrNull() ?: return true
+            return len < 0L || len > limit
+        }
+
+        internal fun escapeHtml(text: String): String = buildString(text.length) {
+            for (ch in text) when (ch) {
+                '&' -> append("&amp;")
+                '<' -> append("&lt;")
+                '>' -> append("&gt;")
+                '"' -> append("&quot;")
+                '\'' -> append("&#39;")
+                else -> append(ch)
+            }
+        }
+
+        internal fun sameOriginHost(origin: String, host: String): Boolean = runCatching {
+            val uri = java.net.URI(origin)
+            val originHost = uri.host ?: return false
+            val originPort = if (uri.port != -1) uri.port else if (uri.scheme == "https") 443 else 80
+            val parts = host.split(':')
+            val reqHost = parts[0]
+            val reqPort = parts.getOrNull(1)?.toIntOrNull() ?: 80
+            originHost.equals(reqHost, ignoreCase = true) && originPort == reqPort
+        }.getOrDefault(false)
         /** How long a QR may be gone before the port closes, with no phone asking either. */
         private const val IDLE_MS = 10 * 60 * 1000L
 

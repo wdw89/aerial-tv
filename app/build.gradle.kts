@@ -19,8 +19,11 @@ android {
         // Android 5.0. Compose 1.10 and later need 6.0, so the Compose BOM below stays on 1.9.
         minSdk = 21
         targetSdk = 34
-        versionCode = 170
-        versionName = "2.21"
+        versionCode = 186
+        versionName = "2.28"
+        // This fork's own builds: the official version number, then our suffix. The release tag
+        // and version.txt in wdw89/aerial-tv follow the same numbers.
+        versionNameSuffix = "-wdw"
         // `./gradlew -Pdiag ...`: a build for one reporter's TV whose logcat shows no app lines;
         // see system/DiagLog.kt.
         val diag = project.hasProperty("diag")
@@ -32,11 +35,25 @@ android {
         manifestPlaceholders["cameraExported"] = "false"
         // Side-by-side test build (e.g. app.orchard.tv.probe) so a debug APK does not replace the
         // owner's Aerial. Build with -Pprobe.
-        if (project.hasProperty("probe")) {
+        val probe = project.hasProperty("probe")
+        if (probe) {
             applicationIdSuffix = ".probe"
-            versionNameSuffix = "-probe"
+            versionNameSuffix = "-wdw-probe"
             manifestPlaceholders["appLabel"] = "@string/app_name_probe"
         }
+        // Side-by-side fork build (e.g. app.orchard.tv.wdw) for a TV whose Aerial is signed with
+        // a key this machine does not have. Its own release asset carries the same suffix.
+        val custom = project.hasProperty("custom")
+        if (custom) {
+            applicationIdSuffix = ".wdw"
+            manifestPlaceholders["appLabel"] = "Aerial WD"
+        }
+        val assetSuffix = when {
+            custom -> "-wdw"
+            probe -> "-probe"
+            else -> ""
+        }
+        buildConfigField("String", "UPDATE_ASSET_SUFFIX", "\"$assetSuffix\"")
     }
 
     // A call newer than minSdk fails the release build (lintVital runs with assembleRelease):

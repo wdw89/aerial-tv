@@ -373,9 +373,25 @@ object Weather {
         return try {
             val code = c.responseCode
             if (code !in 200..299) throw HttpStatus(code)
-            c.inputStream.use { it.readBytes().decodeToString() }
+            c.inputStream.use { readBounded(it, MAX_WEATHER_BYTES).decodeToString() }
         } finally {
             c.disconnect()
         }
+    }
+
+    private const val MAX_WEATHER_BYTES = 1024 * 1024
+
+    private fun readBounded(input: java.io.InputStream, maxBytes: Int): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(8 * 1024)
+        var total = 0
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) break
+            total += n
+            if (total > maxBytes) error("weather response too large")
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
     }
 }

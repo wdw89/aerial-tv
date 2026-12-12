@@ -3,8 +3,8 @@ package app.orchard.tv.update
 import org.json.JSONObject
 
 /**
- * What a release changed, as the update page shows it. The website's download/notes.json, made
- * from the GitHub releases by tools/release-notes.py when the site is deployed:
+ * What a release changed, as the update page shows it. notes.json on this fork's main, made from
+ * the GitHub releases by tools/release-notes.py when a release is prepared:
  * {"releases": [{"v": "1.77", "zh": [...], "en": [...]}, ...]}, newest first.
  */
 data class ReleaseNotes(val version: String, val changes: List<String>)
