@@ -47,8 +47,19 @@ import java.util.Locale
 object Updates {
     private const val TAG = "AerialUpdates"
     private const val PREFS = "updates"
-    private const val VERSION_URL = "https://raw.githubusercontent.com/wdw89/aerial-tv/main/version.txt"
-    private const val NOTES_URL = "https://raw.githubusercontent.com/wdw89/aerial-tv/main/notes.json"
+    // The files come from wdw89/aerial-tv on GitHub. BRAVIA VH21 cannot reach GitHub's TLS
+    // endpoints directly (the connection opens, the handshake times out); these mirrors serve the
+    // same GitHub URLs and are tried in turn. The APK is still checked against this build's signer.
+    private val VERSION_URLS = listOf(
+        "https://ghfast.top/https://raw.githubusercontent.com/wdw89/aerial-tv/main/version.txt",
+        "https://gh-proxy.com/https://raw.githubusercontent.com/wdw89/aerial-tv/main/version.txt",
+        "https://cdn.jsdelivr.net/gh/wdw89/aerial-tv@main/version.txt",
+    )
+    private val NOTES_URLS = listOf(
+        "https://ghfast.top/https://raw.githubusercontent.com/wdw89/aerial-tv/main/notes.json",
+        "https://gh-proxy.com/https://raw.githubusercontent.com/wdw89/aerial-tv/main/notes.json",
+        "https://cdn.jsdelivr.net/gh/wdw89/aerial-tv@main/notes.json",
+    )
 
     /**
      * A source that delivers less than [STALL_BYTES] in [STALL_MS] is given up for the next one
@@ -92,7 +103,7 @@ object Updates {
         checker = UpdateCheck(
             scope = scope,
             lastSuccess = { prefs.getLong("checked_at", 0) },
-            read = { withContext(Dispatchers.IO) { read(VERSION_URL) } },
+            read = { withContext(Dispatchers.IO) { readAny(VERSION_URLS) } },
             save = { latest, checkedAt ->
                 prefs.edit { putString("latest", latest); putLong("checked_at", checkedAt) }
                 available = latest.takeIf { newer(it, current) }
@@ -145,7 +156,7 @@ object Updates {
         if (readingNotes) return
         readingNotes = true
         scope.launch {
-            val json = runCatching { withContext(Dispatchers.IO) { read(NOTES_URL) } }
+            val json = runCatching { withContext(Dispatchers.IO) { readAny(NOTES_URLS) } }
                 .onFailure { Log.i(TAG, "release notes: ${it.javaClass.simpleName}") }.getOrNull()
             readingNotes = false
             val parsed = json?.let { runCatching { ReleaseNotesParser.parse(it, current, latest, zh) }.getOrNull() }
@@ -177,6 +188,20 @@ object Updates {
         } finally {
             c.disconnect()
         }
+    }
+
+    private suspend fun readAny(urls: List<String>): String {
+        var last: Exception? = null
+        for (url in urls) {
+            try {
+                return read(url)
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                last = e
+                Log.w(TAG, "could not read $url", e)
+            }
+        }
+        throw last ?: error("no update source")
     }
 
     private const val MAX_TEXT_BYTES = 512 * 1024
@@ -605,7 +630,7 @@ object Updates {
      */
     @Volatile var testApk: File? = null
 
-    /** This fork's GitHub release. Returns the APK's info once it parses. */
+    /** This fork's GitHub release, through the mirrors. Returns the APK's info once it parses. */
     private suspend fun downloadFrom(context: Context, file: File): PackageInfo? {
         testApk?.takeIf { it.isFile }?.let { test ->
             file.parentFile?.mkdirs()
@@ -615,7 +640,8 @@ object Updates {
         }
         val name = "aerial-${BuildConfig.FLAVOR}${BuildConfig.UPDATE_ASSET_SUFFIX}.apk"
         val sources = listOf(
-            "https://github.com/wdw89/aerial-tv/releases/latest/download/$name",
+            "https://ghfast.top/https://github.com/wdw89/aerial-tv/releases/latest/download/$name",
+            "https://gh-proxy.com/https://github.com/wdw89/aerial-tv/releases/latest/download/$name",
         )
         for (url in sources) {
             val ok = runCatching { download(url, file) }

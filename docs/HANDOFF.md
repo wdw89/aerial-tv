@@ -7,6 +7,7 @@
 - 合入三条：`6186201` 屏保连按返回只排一个启动任务、`5dd8857` 手机页空 PIN 点解锁把光标放进输入框、`d1067cf` 的安全项（更新包签名读不出时拒绝安装、更新/天气 HTTP 读取上限、断点续传 `If-Range`/416、手机页 POST 同源检查、表单 64KB 上限、拒绝 chunked、PIN 计数加锁、机型名转义）。没合守护、ADB、其它机型相关部分（本机只用索尼、无守护、无 ADB）。
 - 版本：`versionCode 186`、`versionName 2.28-wdw`；probe 包 `2.28-wdw-probe-camera`，custom 包 `app.orchard.tv.wdw`（`-Pcustom`，标签 Aerial WD）。
 - 更新源改为 fork `wdw89/aerial-tv`：`version.txt` / `notes.json` 在 main，APK 从 `v2.28-wdw` release 的 `aerial-<flavor><UPDATE_ASSET_SUFFIX>.apk` 下载；probe 用 `-probe`、custom 用 `-wdw`，普通包为空。升级页二维码改到 fork 的 Releases 页。
+- 索尼直连 GitHub 的 TLS 握手会超时（TCP 443 通，raw 和 github.com 都一样）；版本/说明和 APK 因此按 `ghfast.top` → `gh-proxy.com` → jsDelivr（仅 version/notes）依次取，内容仍是 fork 的 GitHub。VH21 上强制检查成功读到 `version=2.28`（约 18 秒，第一个镜像慢/超时后换下一个）。
 - 验证：`testStandardDebugUnitTest` 360 个全过（含新的 `UpdateSignerTest` / `PhoneServerSecurityTest`），`assembleStandardRelease` / `assembleGuardRelease` / `assembleStandardCameraRelease`（probe、custom）通过。索尼 BRAVIA VH21：probe 用 `adb install-multiple -r` + APK 里的 `31.dm` 装上（和原 probe 同签名，数据保留），启动后截图正常；正式包 `app.orchard.tv` 未动——本机没有 `local/signing.properties`，换签名的包装不上。
 - **没有验证**：真机上的更新检查/下载/安装（还没有 2.28.1 可升）；custom 包已卸掉，只留 probe；其它四种语言的新文案（本次没加文案）。
 
