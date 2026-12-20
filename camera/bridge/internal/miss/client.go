@@ -99,6 +99,9 @@ type Config struct {
 	ClientPublic  string
 	ClientPrivate string
 	Sign          string
+	// Timeout bounds the handshake and the auth reply separately; zero uses the
+	// default HandshakeTimeout.
+	Timeout time.Duration
 }
 
 type Client struct {
@@ -114,12 +117,16 @@ func Dial(cfg Config) (*Client, error) {
 		return nil, fmt.Errorf("miss: shared key: %w", err)
 	}
 
-	conn, err := cs2.Dial(cfg.Host, cfg.Transport)
+	timeout := cfg.Timeout
+	if timeout <= 0 {
+		timeout = cs2.HandshakeTimeout
+	}
+	conn, err := cs2.DialTimeout(cfg.Host, cfg.Transport, timeout)
 	if err != nil {
 		return nil, err
 	}
 
-	if err = login(conn, cfg.ClientPublic, cfg.Sign); err != nil {
+	if err = login(conn, cfg.ClientPublic, cfg.Sign, timeout); err != nil {
 		_ = conn.Close()
 		return nil, err
 	}
@@ -128,12 +135,16 @@ func Dial(cfg Config) (*Client, error) {
 }
 
 // login proves to the camera that the cloud vouched for our ephemeral key.
-func login(conn *cs2.Conn, clientPublic, sign string) error {
+func login(conn *cs2.Conn, clientPublic, sign string, timeout time.Duration) error {
 	s := fmt.Sprintf(`{"public_key":"%s","sign":"%s","uuid":"","support_encrypt":0}`, clientPublic, sign)
 	if err := conn.WriteCommand(cmdAuthReq, []byte(s)); err != nil {
 		return err
 	}
 
+	if timeout > 0 {
+		_ = conn.SetDeadline(time.Now().Add(timeout))
+		defer conn.SetDeadline(time.Time{})
+	}
 	_, data, err := conn.ReadCommand()
 	if err != nil {
 		return err

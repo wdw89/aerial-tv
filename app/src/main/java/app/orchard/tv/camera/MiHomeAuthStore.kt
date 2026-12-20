@@ -25,6 +25,7 @@ object MiHomeAuthStore {
 
     fun markNeedsReauth(context: Context, needed: Boolean) {
         prefs(context).edit { putBoolean(KEY_REAUTH, needed) }
+        CameraAuthState.changed()
     }
 
     fun save(context: Context, auth: MiHomeAuth) {
@@ -34,10 +35,12 @@ object MiHomeAuthStore {
             putString(KEY_TOKEN, KeystoreSecret.encrypt(KEY_ALIAS, auth.token))
             putBoolean(KEY_REAUTH, false)
         }
+        CameraAuthState.changed()
     }
 
     fun clear(context: Context) {
         prefs(context).edit { remove(KEY_USER); remove(KEY_REGION); remove(KEY_TOKEN); remove(KEY_REAUTH) }
+        CameraAuthState.changed()
     }
 
     private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

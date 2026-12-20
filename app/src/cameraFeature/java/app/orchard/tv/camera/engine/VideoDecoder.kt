@@ -7,9 +7,10 @@ import android.os.Build
 import android.view.Surface
 import kotlin.concurrent.thread
 
-// Hardware decoder for the camera's Annex-B stream, rendering straight into a surface. Frames are shown the moment they are decoded, because a live view has no use for a jitter buffer.
-// Grid previews can ask for the platform software decoder when the TV's hardware decoder runs
-// out of concurrent instances; the full-screen view keeps the hardware one.
+// Decoder for the camera's Annex-B stream, rendering straight into a surface. Frames are shown the moment they are decoded, because a live view has no use for a jitter buffer.
+// The camera views ask for the platform software decoder: the TV has two hardware instances and a
+// video app left in the background keeps one of them, so asking for the other makes the system
+// take that app's decoder away from it.
 class VideoDecoder(
     surface: Surface,
     h265: Boolean,
@@ -21,6 +22,14 @@ class VideoDecoder(
 
     @Volatile
     private var running = true
+
+    private val inputs = java.util.concurrent.atomic.AtomicLong()
+    private val drops = java.util.concurrent.atomic.AtomicLong()
+    private var lastPts = 0L
+    @Volatile
+    private var ptsSum = 0L
+    @Volatile
+    private var ptsCount = 0
 
     init {
         val mime = if (h265) MediaFormat.MIMETYPE_VIDEO_HEVC else MediaFormat.MIMETYPE_VIDEO_AVC
@@ -34,8 +43,19 @@ class VideoDecoder(
         codec = if (preferSoftware) softwareCodec(mime) else MediaCodec.createDecoderByType(mime)
         codec.configure(format, surface, null, 0)
         codec.start()
-        android.util.Log.i("CameraStream", "decoder ${codec.name} ${if (preferSoftware) "software" else "hardware"}")
+        // What the TV handed out, not what was asked for: createDecoderByType moves on to the
+        // platform decoder when the hardware one cannot be created.
+        android.util.Log.i("CameraStream", "decoder ${codec.name} ${if (isSoftware(codec.name)) "software" else "hardware"}")
         drain = thread(name = "video-output", isDaemon = true) { drainOutput() }
+    }
+
+    private fun isSoftware(name: String): Boolean {
+        val info = runCatching {
+            MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.firstOrNull { it.name == name }
+        }.getOrNull()
+        if (info != null && Build.VERSION.SDK_INT >= 29) return info.isSoftwareOnly
+        val lower = name.lowercase()
+        return lower.startsWith("c2.android.") || lower.startsWith("omx.google.")
     }
 
     private fun softwareCodec(mime: String): MediaCodec {
@@ -52,35 +72,74 @@ class VideoDecoder(
     // Returns false when the decoder had no room, in which case the frame is dropped.
     fun queue(data: ByteArray, ptsMs: Long, keyframe: Boolean): Boolean {
         if (!running) return false
-        return try {
+        inputs.incrementAndGet()
+        if (lastPts != 0L && ptsMs > lastPts) {
+            ptsSum += ptsMs - lastPts
+            ptsCount++
+        }
+        lastPts = ptsMs
+        val queued = try {
             val index = codec.dequeueInputBuffer(20_000)
-            if (index < 0) return false
-            val buffer = codec.getInputBuffer(index) ?: return false
-            if (data.size > buffer.capacity()) {
-                codec.queueInputBuffer(index, 0, 0, ptsMs * 1000, 0)
-                return false
+            if (index < 0) false
+            else {
+                val buffer = codec.getInputBuffer(index)
+                if (buffer == null || data.size > buffer.capacity()) {
+                    if (buffer != null) codec.queueInputBuffer(index, 0, 0, ptsMs * 1000, 0)
+                    false
+                } else {
+                    buffer.clear()
+                    buffer.put(data)
+                    val flags = if (keyframe) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
+                    codec.queueInputBuffer(index, 0, data.size, ptsMs * 1000, flags)
+                    true
+                }
             }
-            buffer.clear()
-            buffer.put(data)
-            val flags = if (keyframe) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
-            codec.queueInputBuffer(index, 0, data.size, ptsMs * 1000, flags)
-            true
         } catch (e: IllegalStateException) {
             false
         }
+        if (!queued) drops.incrementAndGet()
+        return queued
     }
 
     private fun drainOutput() {
         val info = MediaCodec.BufferInfo()
+        var frames = 0
+        var seenInputs = 0L
+        var seenDrops = 0L
+        var lastPtsSum = 0L
+        var lastPtsCount = 0
+        var windowStart = System.nanoTime()
         while (running) {
             try {
                 val index = codec.dequeueOutputBuffer(info, 10_000)
                 when {
-                    index >= 0 -> codec.releaseOutputBuffer(index, true)
+                    index >= 0 -> {
+                        codec.releaseOutputBuffer(index, true)
+                        frames++
+                    }
                     index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> reportSize(codec.outputFormat)
                 }
             } catch (e: IllegalStateException) {
                 return
+            }
+            val now = System.nanoTime()
+            if (now - windowStart >= FRAME_WINDOW_NS) {
+                // How many pictures a second this decoder really keeps up with, and how many the
+                // stream sent vs dropped because no input buffer was free.
+                val totalInputs = inputs.get()
+                val totalDrops = drops.get()
+                val totalPtsSum = ptsSum
+                val totalPtsCount = ptsCount
+                android.util.Log.i(
+                    "CameraStream",
+                    "decoder ${codec.name}: $frames fps, received ${totalInputs - seenInputs}, dropped ${totalDrops - seenDrops}, pts ${if (totalPtsCount > lastPtsCount) (totalPtsSum - lastPtsSum) / (totalPtsCount - lastPtsCount) else 0} ms",
+                )
+                seenInputs = totalInputs
+                seenDrops = totalDrops
+                lastPtsSum = totalPtsSum
+                lastPtsCount = totalPtsCount
+                frames = 0
+                windowStart = now
             }
         }
     }
@@ -111,5 +170,9 @@ class VideoDecoder(
         } catch (e: Exception) {
             // Same.
         }
+    }
+
+    private companion object {
+        const val FRAME_WINDOW_NS = 1_000_000_000L
     }
 }

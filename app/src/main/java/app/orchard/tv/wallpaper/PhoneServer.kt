@@ -280,7 +280,9 @@ class PhoneServer private constructor(
                     f["sound"]?.let { CameraAlertPrefs.setSound(context, it == "1") }
                     f["corner"]?.let { CameraAlertPrefs.setCorner(context, it) }
                     f["size"]?.let { CameraAlertPrefs.setPopupSize(context, it) }
-                    f["defaultCamera"]?.let { CameraAlertPrefs.setDefaultCamera(context, it) }
+                    f["fullscreenCamera"]?.let { CameraAlertPrefs.setFullscreenCamera(context, it) }
+                    f["fullscreenSoftware"]?.let { CameraAlertPrefs.setFullscreenSoftware(context, it == "1" || it == "true") }
+                    f["gridSoftware"]?.let { CameraAlertPrefs.setGridSoftware(context, it == "1" || it == "true") }
                     json(state().put("saved", true))
                 }
                 path == "/api/diagnostics" -> text(Response.Status.OK, Diagnostics.report(context))

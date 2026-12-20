@@ -211,6 +211,69 @@ func Find(cloudIP net.IP, mac string, timeout time.Duration) (net.IP, error) {
 	}
 }
 
+// Responders broadcasts a CS2 discovery packet on the local networks and returns
+// every address that answered with a CS2 reply, waiting up to timeout.
+//
+// It is the fallback for a camera whose saved and cloud addresses have both gone
+// stale: Android will not show the neighbour table, so the MAC cannot be used.
+// The caller tries each candidate and lets the camera's own authentication pick
+// the right one.
+func Responders(timeout time.Duration) []net.IP {
+	nets := localNets()
+	if len(nets) == 0 {
+		return nil
+	}
+	conn, err := net.ListenUDP("udp4", nil)
+	if err != nil {
+		return nil
+	}
+	defer conn.Close()
+
+	deadline := time.Now().Add(timeout)
+	_ = conn.SetDeadline(deadline)
+
+	var stop sync.Once
+	done := make(chan struct{})
+	defer stop.Do(func() { close(done) })
+
+	go func() {
+		req := []byte{0xF1, 0x30, 0x00, 0x00} // magic, LAN search
+		ticker := time.NewTicker(500 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			for _, n := range nets {
+				if b := broadcastOf(n); b != nil {
+					_, _ = conn.WriteToUDP(req, &net.UDPAddr{IP: b, Port: cs2Port})
+				}
+			}
+			select {
+			case <-done:
+				return
+			case <-ticker.C:
+			}
+		}
+	}()
+
+	seen := map[string]bool{}
+	var out []net.IP
+	buf := make([]byte, 1200)
+	for {
+		n, addr, err := conn.ReadFromUDP(buf)
+		if err != nil {
+			return out
+		}
+		if n < 4 || buf[0] != 0xF1 {
+			continue
+		}
+		key := addr.IP.String()
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, append(net.IP(nil), addr.IP...))
+	}
+}
+
 // notFound distinguishes a subnet where nothing answered at all from one where
 // devices answered and none of them was the camera. The first is a camera that
 // is switched off, or replies being dropped before they arrive; the second is a
@@ -224,4 +287,3 @@ func notFound(checked []string, err error) error {
 		"lan: none of the %d device(s) that answered was this camera (%s): %w",
 		len(checked), strings.Join(checked, ", "), err)
 }
-

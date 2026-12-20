@@ -8,7 +8,7 @@
 #   TV=<tv-ip> tools/install.sh lite          # Aerial Lite; chosen by itself on Android 4.0-4.4,
 #                                             # refused on 5.0+ (FORCE_LITE=1 to try it there)
 #
-# The APK comes from the latest release (aerial.qust.me's copy, else GitHub): needs adb, curl
+# The APK comes from the latest release on the fork (GitHub, or its mirror): needs adb, curl
 # and unzip to check the download (and python3 on TCL TVs).
 #   BUILD=1        build it from this checkout instead (JDK 17 + Android SDK)
 #   APK_FILE=<apk> install this file instead
@@ -32,12 +32,14 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 : "${TV:?set TV to the TV IP address, e.g. TV=<tv-ip> $0}"
-REPO=pengchujin/aerial-tv
+REPO=${AERIAL_REPO:-wdw89/aerial-tv}
 command -v adb >/dev/null || { echo "adb not found. macOS: brew install android-platform-tools; Linux: install android-tools / adb." >&2; exit 1; }
 FLAVOR="${1:-standard}"
 case "$FLAVOR" in standard|guard|repair|lite) ;; *) echo "flavor must be standard, guard or lite (or repair)" >&2; exit 1 ;; esac
-PKG=app.orchard.tv
-GUARD="$PKG/$PKG.guard.HomeGuardService"
+PKG=${AERIAL_PKG:-app.orchard.tv.wdw}
+CLS=${AERIAL_CLASS_PKG:-app.orchard.tv}
+# The class keeps the upstream namespace (app.orchard.tv); only applicationId is the fork's.
+GUARD="$PKG/$CLS.guard.HomeGuardService"
 
 export ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
 if [ "${BUILD:-0}" = 1 ]; then
@@ -124,7 +126,7 @@ wait_guard() {
 restart_aerial() {
   adb shell am force-stop "$PKG"
   sleep 3
-  adb shell am start -W -n "$PKG/.MainActivity" >/dev/null 2>&1 || true
+  adb shell am start -W -n "$PKG/$CLS.MainActivity" >/dev/null 2>&1 || true
 }
 
 # Grants that only ADB can give; Aerial never asks for them on screen. Again on repair: an APK
@@ -157,10 +159,10 @@ grant() {
 # stock launcher, the guard flavor, or repair), never on a TV that already accepts Aerial as Home.
 grant_guard() {
   adb shell appops set "$PKG" ACCESS_RESTRICTED_SETTINGS allow 2>/dev/null || true
-  adb shell cmd notification allow_listener "$PKG/$PKG.guard.RevivalListener" 2>/dev/null || true  # come back after a kill
+  adb shell cmd notification allow_listener "$PKG/$CLS.guard.RevivalListener" 2>/dev/null || true  # come back after a kill
   # Android 6 and 7 have no `cmd` (LeTV X4-43 and Dangbei F3, Android 6: "cmd: not found", issues
   # #1127 #1145): add the listener to the setting itself, keeping the ones already there.
-  LISTENER="$PKG/$PKG.guard.RevivalListener"
+  LISTENER="$PKG/$CLS.guard.RevivalListener"
   LISTENERS=$(adb shell settings get secure enabled_notification_listeners 2>/dev/null | tr -d '\r')
   case "$LISTENERS" in
     *"$LISTENER"*) ;;
@@ -176,8 +178,8 @@ download_apk() (
   command -v unzip >/dev/null || { echo "unzip is required to check downloaded APKs. Install unzip and run again." >&2; return 1; }
   partial=$(mktemp "${TMPDIR:-/tmp}/aerial-$flavor.XXXXXX") || return 1
   trap 'rm -f "$partial"' EXIT
-  for url in "https://aerial.qust.me/download/aerial-$flavor.apk" \
-             "https://github.com/$REPO/releases/latest/download/aerial-$flavor.apk"; do
+  for url in "https://github.com/$REPO/releases/latest/download/aerial-$flavor.apk" \
+             "https://ghfast.top/https://github.com/$REPO/releases/latest/download/aerial-$flavor.apk"; do
     echo "Downloading $url" >&2
     if curl -fL --progress-bar --connect-timeout 10 -o "$partial" "$url"; then
       if unzip -tq "$partial" </dev/null >/dev/null 2>&1; then
@@ -218,7 +220,7 @@ if [ "$OLD_ANDROID" = 1 ] && [ -n "${1:-}" ] && [ "$FLAVOR" != lite ]; then
   exit 1
 fi
 if [ "$FLAVOR" = lite ] || [ "$OLD_ANDROID" = 1 ]; then
-  LITE=app.orchard.tv.lite
+  LITE=${AERIAL_LITE_PKG:-app.orchard.tv.lite}
   [ "$FLAVOR" = lite ] || echo "This TV runs Android $(adb shell getprop ro.build.version.release | tr -d '\r'): installing Aerial Lite, the version for Android 4.0-4.4 (first release, a beta)."
   if [ -n "${APK_FILE:-}" ]; then APK=$APK_FILE
   elif [ "${BUILD:-0}" = 1 ]; then ./gradlew -q --console=plain :lite:assembleRelease; APK=lite/build/outputs/apk/release/lite-release.apk
@@ -243,7 +245,7 @@ fi
 if [ "$FLAVOR" = repair ]; then
   adb shell pm path "$PKG" >/dev/null 2>&1 || { echo "Aerial is not installed on this TV." >&2; exit 1; }
   grant
-  adb shell am broadcast -a "$PKG.CONFIG" -n "$PKG/.guard.ConfigReceiver" --ez guard true >/dev/null 2>&1 || true
+  adb shell am broadcast -a "$CLS.CONFIG" -n "$PKG/$CLS.guard.ConfigReceiver" --ez guard true >/dev/null 2>&1 || true
   grant_guard
   restart_aerial
   if wait_guard 8; then echo "Home Guard is running again. Press Home on the remote."; exit 0; fi
@@ -387,7 +389,7 @@ fi
 grant
 # Android 9 on Xiaomi MiTV-MFTP0 reports success but never binds it (issue #72): low-RAM devices
 # get no notification listeners at all. Aerial's sync adapter brings it back there instead, later.
-if ! adb shell dumpsys notification 2>/dev/null | grep -q "$PKG/$PKG.guard.RevivalListener"; then
+if ! adb shell dumpsys notification 2>/dev/null | grep -q "$PKG/$CLS.guard.RevivalListener"; then
   echo "Note: this TV refuses notification listeners. After the TV stops Aerial (Xiaomi does at standby)," >&2
   echo "Aerial comes back through Android's sync service about 30-60 seconds later, not at once: after a" >&2
   echo "short standby the TV's launcher can show for up to a minute. Keep auto-sync on. If Home ever stays" >&2
@@ -396,9 +398,9 @@ fi
 # TVs on Android's standard screensaver (TCL's carries a membership upsell) get Aerial's instead,
 # so it also starts while another app sits idle. Xiaomi uses its own; Aerial covers it from Home.
 if [ "$(adb shell settings get secure screensaver_enabled | tr -d '\r')" = 1 ]; then
-  adb shell settings put secure screensaver_components "$PKG/$PKG.dream.AerialDream"
+  adb shell settings put secure screensaver_components "$PKG/$CLS.dream.AerialDream"
   # Some firmwares (TCL) put their own back on every boot; Aerial restores it when it starts.
-  adb shell am broadcast -a "$PKG.CONFIG" -n "$PKG/.guard.ConfigReceiver" --ez own_screensaver true >/dev/null
+  adb shell am broadcast -a "$CLS.CONFIG" -n "$PKG/$CLS.guard.ConfigReceiver" --ez own_screensaver true >/dev/null
   echo "Aerial's screensaver is now the TV's screensaver."
 fi
 # TCL's "open at power-on" (system boot_app_mode / boot_app_componentname, read by com.tcl.ttvs at
@@ -409,23 +411,23 @@ fi
 # set. The old values are kept on the TV for restore.sh ("none" for an empty one).
 BOOT_APP=$(adb shell settings get system boot_app_componentname 2>/dev/null | tr -d '\r')
 if adb shell pm path com.tcl.ttvs 2>/dev/null | grep -q package: || { [ -n "$BOOT_APP" ] && [ "$BOOT_APP" != null ]; }; then
-  if [ "$BOOT_APP" != "$PKG/.MainActivity" ]; then
+  if [ "$BOOT_APP" != "$PKG/$CLS.MainActivity" ]; then
     BOOT_MODE=$(adb shell settings get system boot_app_mode 2>/dev/null | tr -d '\r')
     case "$BOOT_APP" in ""|null) BOOT_APP=none ;; esac
     case "$BOOT_MODE" in ""|null) BOOT_MODE=none ;; esac
     adb shell settings put global aerial_boot_app_componentname "$BOOT_APP" >/dev/null
     adb shell settings put global aerial_boot_app_mode "$BOOT_MODE" >/dev/null
     [ "$BOOT_MODE" = none ] && adb shell settings put system boot_app_mode boot_launcher >/dev/null
-    adb shell settings put system boot_app_componentname "$PKG/.MainActivity" >/dev/null
+    adb shell settings put system boot_app_componentname "$PKG/$CLS.MainActivity" >/dev/null
     echo "TCL: the TV now opens Aerial at power-on."
   fi
 fi
 if [ "${KEEP_ADB:-0}" = 1 ]; then
-  adb shell am broadcast -a "$PKG.CONFIG" -n "$PKG/.guard.ConfigReceiver" --ez keep_adb true >/dev/null
+  adb shell am broadcast -a "$CLS.CONFIG" -n "$PKG/$CLS.guard.ConfigReceiver" --ez keep_adb true >/dev/null
   echo "Aerial will switch ADB debugging back on whenever the TV turns it off."
 fi
 
-if ! adb shell am start -W -n "$PKG/.MainActivity" | grep -q "Status: ok"; then
+if ! adb shell am start -W -n "$PKG/$CLS.MainActivity" | grep -q "Status: ok"; then
   echo "Aerial did not start; Home was left untouched." >&2
   exit 1
 fi
@@ -480,7 +482,7 @@ if [ "$FLAVOR" = standard ]; then
   # Guard takes over there as everywhere else on Xiaomi.
   if [ -z "$(adb shell pm path com.mitv.tvhome 2>/dev/null | tr -d '\r')" ]; then
     adb shell cmd role add-role-holder --user 0 android.app.role.HOME "$PKG" >/dev/null 2>&1 \
-      || adb shell cmd package set-home-activity --user 0 "$PKG/.MainActivity" >/dev/null 2>&1 || true
+      || adb shell cmd package set-home-activity --user 0 "$PKG/$CLS.MainActivity" >/dev/null 2>&1 || true
   fi
   HOME_NOW=$(resolve_home)
   case "$HOME_NOW" in
@@ -493,7 +495,7 @@ fi
 
 # The guard is wanted now: Aerial knows it from the broadcast, and the listener lets Android bring
 # it back after a kill. Both only here, where Home did not stay on Aerial.
-adb shell am broadcast -a "$PKG.CONFIG" -n "$PKG/.guard.ConfigReceiver" --ez guard true >/dev/null 2>&1 || true
+adb shell am broadcast -a "$CLS.CONFIG" -n "$PKG/$CLS.guard.ConfigReceiver" --ez guard true >/dev/null 2>&1 || true
 grant_guard
 
 # Aerial switches the guard on itself when it starts (it has WRITE_SECURE_SETTINGS by now). Do it

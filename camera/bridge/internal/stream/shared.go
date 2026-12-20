@@ -155,6 +155,7 @@ func newSharedPhysical(
 		ClientPublic:  cfg.ClientPublic,
 		ClientPrivate: cfg.ClientPrivate,
 		Sign:          cfg.Sign,
+		Timeout:       cfg.Timeout,
 	})
 	if err != nil {
 		return nil, nil, err

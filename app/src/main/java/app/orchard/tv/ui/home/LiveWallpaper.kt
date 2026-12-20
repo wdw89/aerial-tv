@@ -109,6 +109,9 @@ class LiveFilm {
     /** Adds a film after the one playing and goes to it; set by the player that has the film. */
     internal var insert: ((Aerial) -> Unit)? = null
 
+    /** Lets the player go at once, for an app that is about to need the decoder. */
+    internal var releaseNow: (() -> Unit)? = null
+
     /**
      * The viewer's left and right in the screensaver carrying this film: right brings in a new
      * film (AerialSet.addNew), left goes back to one kept.
@@ -643,7 +646,13 @@ fun LiveWallpaper(
             }
         }
     }
-    DisposableEffect(Unit) { onDispose { release() } }
+    DisposableEffect(Unit) {
+        live.releaseNow = { release(); scope.launch { cover.snapTo(0f) } }
+        onDispose {
+            if (live.releaseNow != null) live.releaseNow = null
+            release()
+        }
+    }
 
     AndroidView(
         modifier = Modifier.fillMaxSize(),

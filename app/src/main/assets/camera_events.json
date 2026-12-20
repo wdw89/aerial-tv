@@ -13,6 +13,30 @@
       "events": [
         {"siid": 8, "eiid": 1, "kind": "baby_cry"}
       ]
+    },
+    "madv.cateye.mi3iot": {
+      "events": [
+        {"siid": 2, "eiid": 1, "kind": "tamper"},
+        {"siid": 2, "eiid": 2, "kind": "doorbell"},
+        {"siid": 2, "eiid": 3, "kind": "at_door"},
+        {"siid": 2, "eiid": 4, "kind": "passed_by"}
+      ]
+    },
+    "madv.cateye.miowl3": {
+      "events": [
+        {"siid": 2, "eiid": 1, "kind": "tamper"},
+        {"siid": 2, "eiid": 2, "kind": "doorbell"},
+        {"siid": 2, "eiid": 3, "kind": "at_door"},
+        {"siid": 2, "eiid": 4, "kind": "passed_by"}
+      ]
+    },
+    "madv.cateye.mowl3g": {
+      "events": [
+        {"siid": 2, "eiid": 1, "kind": "tamper"},
+        {"siid": 2, "eiid": 2, "kind": "doorbell"},
+        {"siid": 2, "eiid": 3, "kind": "at_door"},
+        {"siid": 2, "eiid": 4, "kind": "passed_by"}
+      ]
     }
   }
 }

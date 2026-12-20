@@ -32,13 +32,14 @@ The camera build is separate from the launcher build; see `camera/README.md` for
    keep it out of the alert list. Baby cry is on by default; person/motion/sound/pet are off
    until enabled.
 5. Aerial shows a **camera icon in the top-right**, next to the network/Control Center pill. Open
-   it for a wall of 16:9 cards (two columns up to four cameras, three above that). Only the camera
-   last opened full screen is streamed; the others show **Press OK to view** and start only when
-   selected, so the wall does not compete with another TV player. With no previous choice the first
-   playable camera is streamed. Press OK on a card for the full-screen view; Back returns to the
-   grid. The camera screen is an internal Aerial activity; Sony's long-press-HOME list is the list
-   of installed launcher apps, so it does not show up there by design. An empty slot points to the
-   phone page for adding another camera.
+   it for a wall of 16:9 cards (two columns up to four cameras, three above that). **Personalize →
+   Camera Alerts → Default camera** can open one chosen camera full screen first; Back then reveals
+   the grid. Only the camera last opened full screen is streamed; the others show **Press OK to
+   view** and start only when selected, so the wall does not compete with another TV player. With
+   no previous choice the first playable camera is streamed. Press OK on a card for the full-screen
+   view; Back returns to the grid. The camera screen is an internal Aerial activity; Sony's
+   long-press-HOME list is the list of installed launcher apps, so it does not show up there by
+   design. An empty slot points to the phone page for adding another camera.
 6. The alert card shows MQTT state, the last event, the last error and how many events were
    suppressed. Tokens are never shown and never leave the TV except in requests to Xiaomi. The
    alert's corner and size are set in the camera settings. On the popup, Back closes it and OK opens
@@ -76,12 +77,17 @@ The camera build is separate from the launcher build; see `camera/README.md` for
   MainActivity to the front during the UI test. The first alert scan may stop at Xiaomi's consent
   page; `CameraLoginActivity` opens it with the QR session so the owner confirms once. The phone
   page's Mi Home username/password and captcha/verify still need an owner check.
-- The grid keeps only one local stream, for the last camera opened full screen (or the first
-  playable one), at SD quality; the 4C 3.5K uses the software H.265 decoder because its
+- By default the grid keeps only one local stream, for the last camera opened full screen (or the
+  first playable one), at SD quality; the 4C 3.5K uses the software H.265 decoder because its
   high-resolution profile is unreliable on the TV's hardware decoder. Other cards are stills with a
   **Press OK to view** hint and start only when opened, so the wall cannot exhaust the decoder or
-  fight another player. A camera that Mi Home is already using shows a failure state until it is
+  fight another player. Personalize → Cameras offers **Play All in Grid**: when enabled every
+  playable camera streams at SD, hardware decoder first with a software fallback per tile, started
+  one after another. A camera that Mi Home is already using shows a failure state until it is
   released.
+- A camera's saved address goes stale when the router hands out a new lease. The bridge tries the
+  saved address briefly, then the cloud's current device address, then every camera that answers
+  the CS2 LAN discovery, and the app writes the resolved address back to the camera list.
 - A model not in `CameraModels` / `camera_events.json` is looked up once in the public MIoT
   spec (`home.miot-spec.com/api/spec/<model>`): `ptz-camera` adds the PTZ controls and the event
   names complete the alert catalog. The answers are cached in the app's files

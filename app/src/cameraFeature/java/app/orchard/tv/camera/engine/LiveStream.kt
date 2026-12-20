@@ -1,6 +1,8 @@
 package app.orchard.tv.camera.engine
 
+import android.util.Log
 import android.view.Surface
+import app.orchard.tv.camera.CameraAlertConfig
 import app.orchard.tv.camera.CameraBridgeImpl
 import app.orchard.tv.camera.CameraDevice
 import app.orchard.tv.camera.CameraModels
@@ -46,6 +48,12 @@ class LiveStream(
 
     @Volatile private var listening = false
 
+    @Volatile private var sawVideo = false
+
+    private val videoFrames = java.util.concurrent.atomic.AtomicLong()
+    private val audioFrames = java.util.concurrent.atomic.AtomicLong()
+    private val otherFrames = java.util.concurrent.atomic.AtomicLong()
+
     private var decoder: VideoDecoder? = null
     private var decoderCodec = 0
     private var audio: AudioOut? = null
@@ -59,12 +67,14 @@ class LiveStream(
     fun stop() {
         running = false
         current?.close()
-        worker?.join(1500)
-        commands.shutdownNow()
+        // Let the decoder go now, before the worker join below: an app opened right after this
+        // (a video player) may need the TV's only hardware decoder.
         synchronized(lock) {
             releaseDecoder()
             releaseAudio()
         }
+        worker?.join(1500)
+        commands.shutdownNow()
     }
 
     /** The picture can only be drawn while there is a surface; a lost one waits for the next keyframe. */
@@ -96,6 +106,7 @@ class LiveStream(
             if (!stream.opened()) {
                 val response = parse(stream.response())
                 val reason = response.optString("error", "unknown error")
+                Log.w(TAG, "${camera.name}: open failed: $reason (permanent=${response.optBoolean("permanent")}, attempt=${attempts + 1})")
                 if (response.optBoolean("permanent") || ++attempts >= maxAttempts) {
                     onState(StreamState.Failed(reason))
                     return
@@ -104,10 +115,37 @@ class LiveStream(
                 if (!wait(minOf(2 + failures * 2, 15), reason)) return
                 continue
             }
+            val openedText = stream.response()
+            Log.i(TAG, "${camera.name}: opened $openedText")
+            val resolvedHost = parse(openedText).optString("host")
+            if (resolvedHost.isNotEmpty() && resolvedHost != camera.ip) {
+                runCatching { CameraStreamContext.get()?.let { CameraAlertConfig.updateIp(it, camera.did, resolvedHost) } }
+            }
             attempts = 0
             failures = 0
             current = stream
+            sawVideo = false
+            thread(name = "camera-stats", isDaemon = true) {
+                while (running && current === stream) {
+                    Thread.sleep(2000)
+                    if (running && current === stream) {
+                        Log.i(TAG, "${camera.name}: bridge ${stream.command("""{"method":"stats"}""")} kinds video=${videoFrames.get()} audio=${audioFrames.get()} other=${otherFrames.get()}")
+                    }
+                }
+            }
             onState(StreamState.WaitingPicture)
+            // A session can open and then stay silent (no access units at all): give up on it
+            // and reconnect rather than leaving "connecting" forever.
+            thread(name = "camera-video-timeout", isDaemon = true) {
+                val deadline = System.nanoTime() + FIRST_VIDEO_TIMEOUT_NS
+                while (running && current === stream && !sawVideo && System.nanoTime() < deadline) {
+                    Thread.sleep(250)
+                }
+                if (running && current === stream && !sawVideo) {
+                    Log.w(TAG, "${camera.name}: no video after ${FIRST_VIDEO_TIMEOUT_NS / 1_000_000} ms; reconnecting")
+                    runCatching { stream.close() }
+                }
+            }
             var reason = ""
             try {
                 readLoop(stream)
@@ -118,6 +156,7 @@ class LiveStream(
                 stream.close()
                 synchronized(lock) { releaseDecoder() }
             }
+            Log.i(TAG, "${camera.name}: stream ended: $reason")
             if (running && !wait(2, reason)) return
         }
     }
@@ -135,15 +174,25 @@ class LiveStream(
         while (running) {
             val frame = stream.read()
             val data = frame.data()
-            when (frame.kind().toInt()) {
-                KIND_VIDEO -> handleVideo(frame.codec().toInt(), frame.keyframe(), frame.ptsMs(), data)
-                KIND_AUDIO -> handleAudio(frame.codec().toInt(), frame.sampleRate().toInt(), data)
+            val kind = frame.kind().toInt()
+            when (kind) {
+                KIND_VIDEO -> {
+                    videoFrames.incrementAndGet()
+                    handleVideo(frame.codec().toInt(), frame.keyframe(), frame.ptsMs(), data)
+                }
+                KIND_AUDIO -> {
+                    audioFrames.incrementAndGet()
+                    handleAudio(frame.codec().toInt(), frame.sampleRate().toInt(), data)
+                }
+                else -> otherFrames.incrementAndGet()
             }
         }
     }
 
     private fun handleVideo(codec: Int, keyframe: Boolean, ptsMs: Long, data: ByteArray) {
+        if (!running) return
         synchronized(lock) {
+            if (!running) return
             if (decoder != null && decoderCodec != codec) releaseDecoder()
             if (decoder == null) {
                 val target = surface
@@ -154,6 +203,7 @@ class LiveStream(
                         onState(StreamState.Streaming)
                     }, preferSoftware = preferSoftwareDecoder)
                 } catch (e: Exception) {
+                    Log.w(TAG, "${camera.name}: decoder failed: ${e.message ?: e.javaClass.simpleName}")
                     running = false
                     onState(StreamState.Failed(e.message ?: e.javaClass.simpleName))
                     return
@@ -161,12 +211,14 @@ class LiveStream(
                 decoderCodec = codec
             }
             decoder?.queue(data, ptsMs, keyframe)
+            if (decoder != null) sawVideo = true
         }
     }
 
     private fun handleAudio(codec: Int, sampleRate: Int, data: ByteArray) {
-        if (!listening) return
+        if (!running || !listening) return
         synchronized(lock) {
+            if (!running) return
             if (audio == null) {
                 audio = AudioOut.create(codec, sampleRate)
                 if (audio == null) {
@@ -208,8 +260,10 @@ class LiveStream(
     }
 
     private companion object {
+        const val TAG = "CameraStream"
         const val KIND_VIDEO = 1
         const val KIND_AUDIO = 2
         const val CODEC_H265 = 2
+        const val FIRST_VIDEO_TIMEOUT_NS = 10_000_000_000L
     }
 }

@@ -59,6 +59,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 class HomeVideo {
     internal var player: ExoPlayer? = null
 
+    /** Lets the player go at once, for an app that is about to need the decoder. */
+    internal var releaseNow: (() -> Unit)? = null
+
     fun skip(step: Int) {
         val p = player ?: return
         if (step < 0) p.seekToPreviousMediaItem() else p.seekToNextMediaItem()
@@ -380,7 +383,13 @@ fun VideoWallpaper(
         // Home in sight again: on the screensaver's last picture, if one of these videos played there.
         if (keep && player == null) VideoSaverFrames.apply()
     }
-    DisposableEffect(Unit) { onDispose { release() } }
+    DisposableEffect(Unit) {
+        home.releaseNow = { release(); scope.launch { cover.snapTo(0f) } }
+        onDispose {
+            if (home.releaseNow != null) home.releaseNow = null
+            release()
+        }
+    }
 
     AndroidView(
         modifier = Modifier.fillMaxSize().coverShape(shape?.view ?: 0f),

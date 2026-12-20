@@ -53,6 +53,14 @@ object CameraAlertConfig {
         save(context, cameras(context).filterNot { it.did == did })
     }
 
+    /** Updates a camera's address after a session found it somewhere the saved list did not. */
+    fun updateIp(context: Context, did: String, ip: String) {
+        if (did.isEmpty() || ip.isEmpty()) return
+        val list = cameras(context)
+        if (list.none { it.did == did && it.ip != ip }) return
+        save(context, list.map { if (it.did == did) it.copy(ip = ip) else it })
+    }
+
     fun save(context: Context, cameras: List<CameraDevice>) {
         val array = JSONArray()
         cameras.forEach { c ->

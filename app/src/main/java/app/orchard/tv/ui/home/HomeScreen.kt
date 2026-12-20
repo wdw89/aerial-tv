@@ -1171,6 +1171,7 @@ fun HomeScreen(
             onKids = vm::setUpKidsMode,
             homeStatus = vm.homeStatus,
             onUpdate = { vm.overlay = Overlay.ControlCenter(CcPage.Update) },
+            onOpen = onOpen,
             onStartScreensaver = {
                 vm.overlay = Overlay.None
                 onStartScreensaver()

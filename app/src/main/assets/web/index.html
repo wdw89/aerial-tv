@@ -2454,17 +2454,8 @@ function renderCameraSettings(cam) {
     ['bottom_end', t('cam_corner_bottom_end')], ['bottom_start', t('cam_corner_bottom_start')],
     ['top_end', t('cam_corner_top_end')], ['top_start', t('cam_corner_top_start')],
   ], policy.corner, 'corner');
-  selectRow('cam_quality', [['auto', t('cam_quality_auto')], ['hd', t('cam_quality_hd')], ['sd', t('cam_quality_sd')]], policy.quality, 'quality');
+  selectRow('cam_quality', [['auto', t('cam_quality_auto')], ['hd', t('cam_quality_hd')], ['sd', t('cam_quality_sd')], ['uhd', '4K']], policy.quality, 'quality');
   selectRow('cam_size', [['small', t('cam_size_small')], ['medium', t('cam_size_medium')], ['large', t('cam_size_large')]], policy.size, 'size');
-  if ((cam.cameras || []).length) {
-    const defaultRow = el('label', 'item');
-    defaultRow.appendChild(el('span', 'txt', t('cam_default_camera')));
-    const ds = el('select');
-    const none = el('option', '', t('cam_default_none')); none.value = ''; if (!policy.defaultCamera) none.selected = true; ds.appendChild(none);
-    for (const c of cam.cameras) { const o = el('option', '', c.name || c.did); o.value = c.did; if (policy.defaultCamera === c.did) o.selected = true; ds.appendChild(o); }
-    ds.onchange = () => post({ defaultCamera: ds.value });
-    defaultRow.appendChild(ds); list.appendChild(defaultRow);
-  }
   const soundRow = el('label', 'item');
   soundRow.appendChild(el('span', 'txt', t('cam_sound')));
   const sound = el('input', 'switch'); sound.type = 'checkbox'; sound.checked = !!policy.sound;

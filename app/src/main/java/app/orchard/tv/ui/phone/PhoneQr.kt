@@ -199,12 +199,14 @@ fun PhoneQrDialog(
     BackHandler(enabled = visible, onBack = onClose)
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(tween(200, easing = Motion.EaseOut)) + scaleIn(tween(260, easing = Motion.Drawer), initialScale = 0.94f),
-        exit = fadeOut(tween(160, easing = Motion.EaseOut)) + scaleOut(tween(160, easing = Motion.EaseOut), targetScale = 0.97f),
+        enter = fadeIn(tween(180, easing = Motion.EaseOut)) + scaleIn(tween(240, easing = Motion.Drawer), initialScale = 0.94f),
+        exit = fadeOut(tween(140, easing = Motion.EaseOut)) + scaleOut(tween(140, easing = Motion.EaseOut), targetScale = 0.97f),
         modifier = Modifier.fillMaxSize(),
     ) {
+        // No dark scrim: the card floats over the sheet with only its own glass, so opening it
+        // does not flash a second layer of dimming across the screen.
         Box(
-            Modifier.fillMaxSize().dismissOnTap(onClose).background(Color.Black.copy(alpha = 0.35f)),
+            Modifier.fillMaxSize().dismissOnTap(onClose),
             contentAlignment = Alignment.Center,
         ) {
             Column(

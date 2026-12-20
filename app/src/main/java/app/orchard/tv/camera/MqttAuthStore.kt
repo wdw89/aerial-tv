@@ -74,10 +74,12 @@ object MqttAuthStore {
             putLong(KEY_LIFETIME, lifetime)
             putBoolean(KEY_REAUTH, false)
         }
+        CameraAuthState.changed()
     }
 
     fun markNeedsReauth(context: Context, needed: Boolean) {
         prefs(context).edit { putBoolean(KEY_REAUTH, needed) }
+        CameraAuthState.changed()
     }
 
     fun clear(context: Context) {
@@ -88,6 +90,7 @@ object MqttAuthStore {
             remove(KEY_LIFETIME)
             remove(KEY_REAUTH)
         }
+        CameraAuthState.changed()
     }
 
     private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

@@ -67,6 +67,7 @@ import app.orchard.tv.guard.GuardSetup
 import app.orchard.tv.guard.HomeGuardService
 import app.orchard.tv.ui.home.FilmAfterInput
 import app.orchard.tv.ui.home.HomeScreen
+import app.orchard.tv.ui.home.HomeVideo
 import app.orchard.tv.ui.home.AerialStart
 import app.orchard.tv.ui.home.LiveFilm
 import app.orchard.tv.ui.home.saverCarriesWallpaper
@@ -1185,6 +1186,12 @@ class MainActivity : ComponentActivity() {
         runCatching { getSystemService<ConnectivityManager>()?.unregisterNetworkCallback(networkCallback) }
     }
 
+    /** Frees the wallpaper/camera decoder before another app starts: it may need the only one. */
+    private fun releaseFilmsForApp() {
+        LiveFilm.onHome?.releaseNow?.invoke()
+        HomeVideo.onHome?.releaseNow?.invoke()
+    }
+
     /** Opens an app, growing it out of its tile. */
     private fun launch(app: AppEntry, bounds: Rect?) {
         // Kids and Elders mode shows only its own tiles, and none while locked; this is the last word.
@@ -1197,6 +1204,7 @@ class MainActivity : ComponentActivity() {
             vm.whenUnlocked { launch(app, bounds) }
             return
         }
+        releaseFilmsForApp()
         openedAppSinceHome = true
         SystemProbe.settingsTileIntent(this, app.packageName)?.let {
             open(it)
@@ -1308,6 +1316,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun open(intent: Intent) {
+        releaseFilmsForApp()
         FilmAfterInput.noteOpened(this, intent)
         if (intent.hasExtra("inputSrc")) allowInputThroughHome(intent)
         // Older Konka: the input first, then its page, which only shows what is on (issue #710).

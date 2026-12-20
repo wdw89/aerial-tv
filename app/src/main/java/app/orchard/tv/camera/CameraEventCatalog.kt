@@ -14,7 +14,13 @@ enum class CameraEventKind(val key: String) {
     Motion("motion"),
     Person("person"),
     LoudSound("loud"),
-    Pet("pet");
+    Pet("pet"),
+
+    /** Doorbell events (Xiaomi Smart Doorbell 3 and family). */
+    Doorbell("doorbell"),
+    SomeoneAtDoor("at_door"),
+    SomeonePassedBy("passed_by"),
+    Tamper("tamper");
 
     companion object {
         fun of(key: String?): CameraEventKind? = entries.firstOrNull { it.key == key }
@@ -38,6 +44,10 @@ class CameraEventCatalog private constructor(
         events[model]?.get(siid to eiid)
 
     fun hasModel(model: String): Boolean = events.containsKey(model)
+
+    /** The alert kinds a model actually has, in the app's fixed order; null when unknown. */
+    fun kindsFor(model: String): List<CameraEventKind>? =
+        events[model]?.values?.toSet()?.sortedBy { it.ordinal }
 
     @Synchronized
     fun put(model: String, list: Map<Pair<Int, Int>, CameraEventKind>) {
@@ -79,7 +89,10 @@ class CameraEventCatalog private constructor(
             if (refreshing) return
             val catalog = load(context)
             val missing = models.map { it.trim() }
-                .filter { it.isNotEmpty() && !catalog.hasModel(it) }
+                .filter { model ->
+                    model.isNotEmpty() &&
+                        (!catalog.hasModel(model) || catalog.kindsFor(model).isNullOrEmpty())
+                }
                 .distinct()
             if (missing.isEmpty()) return
             refreshing = true
@@ -159,6 +172,10 @@ class CameraEventCatalog private constructor(
             "someone-appeared" -> CameraEventKind.Person
             "abnormal-sound", "louder-sound" -> CameraEventKind.LoudSound
             "pet-appeared" -> CameraEventKind.Pet
+            "doorbell-ring" -> CameraEventKind.Doorbell
+            "someone-at-the-door" -> CameraEventKind.SomeoneAtDoor
+            "someone-passed-by" -> CameraEventKind.SomeonePassedBy
+            "doorbell-forcibly-removed" -> CameraEventKind.Tamper
             else -> null
         }
 

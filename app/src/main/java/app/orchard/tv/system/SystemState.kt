@@ -377,7 +377,11 @@ object SystemProbe {
     fun guardSettingsIntent(context: Context): Intent? = resolvable(context, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
 
     fun homeSettingsIntent(context: Context): Intent? =
-        if (BuildConfig.FLAVOR == "standard") resolvable(context, Intent(Settings.ACTION_HOME_SETTINGS)) else null
+        // The camera builds are Home screens too (guardCamera is not: it takes Home through the
+        // guard), so the picker belongs there as much as in the plain standard build.
+        if (BuildConfig.FLAVOR == "standard" || BuildConfig.FLAVOR == "standardCamera") {
+            resolvable(context, Intent(Settings.ACTION_HOME_SETTINGS))
+        } else null
 
     /**
      * The TV's screensaver page, where Aerial can be chosen as the system screensaver. Sony BRAVIA

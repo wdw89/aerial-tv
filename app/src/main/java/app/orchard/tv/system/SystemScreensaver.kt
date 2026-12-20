@@ -30,9 +30,43 @@ object SystemScreensaver {
     private fun component(context: Context): String =
         runCatching { Settings.Secure.getString(context.contentResolver, COMPONENTS) }.getOrNull().orEmpty()
 
+    private fun components(context: Context): List<String> =
+        component(context).split(':', ',').map { it.trim() }.filter { it.isNotEmpty() }
+
     /** Aerial's own dream is the TV's screensaver (tools/install.sh sets it where dreams are on). */
     fun isAerials(context: Context): Boolean =
-        dreamsOn(context) && component(context).split(',').firstOrNull() == ComponentName(context, AerialDream::class.java).flattenToString()
+        dreamsOn(context) && components(context).firstOrNull() == ComponentName(context, AerialDream::class.java).flattenToString()
+
+    /**
+     * The system screensaver's own name, for the settings page. Null where none is set or the
+     * component cannot be resolved: the caller shows "not set" and still lets the owner open the
+     * TV's saver settings.
+     */
+    fun currentLabel(context: Context): String? {
+        val value = components(context).firstOrNull() ?: return null
+        if (value == ComponentName(context, AerialDream::class.java).flattenToString()) {
+            return context.getString(app.orchard.tv.R.string.app_name)
+        }
+        val name = ComponentName.unflattenFromString(value) ?: return null
+        val pm = context.packageManager
+        val info = runCatching { pm.getServiceInfo(name, 0) }.getOrNull()
+            ?: runCatching { pm.getActivityInfo(name, 0) }.getOrNull()
+        val app = info?.applicationInfo
+            ?: runCatching { pm.getApplicationInfo(name.packageName, 0) }.getOrNull()
+        return app?.loadLabel(pm)?.toString()?.takeIf { it.isNotBlank() }
+    }
+
+    /**
+     * The TV's screensaver page. The dream page is the right one; where the firmware has no such
+     * page (some emulators and older boxes), display settings or the settings root still give the
+     * owner a way in rather than hiding the button.
+     */
+    fun settingsIntent(context: Context): Intent? {
+        SystemProbe.screensaverSettingsIntent(context)?.let { return it }
+        return listOf(Intent(Settings.ACTION_DISPLAY_SETTINGS), Intent(Settings.ACTION_SETTINGS))
+            .firstOrNull { runCatching { context.packageManager.resolveActivity(it, 0) }.getOrNull() != null }
+            ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
 
     /** The dream the firmware came with, or null where it has none on record. */
     fun firmwareDream(context: Context): String? =

@@ -47,13 +47,20 @@ object CameraAlertStatus {
             })
             .put("policy", JSONObject()
                 .put("kinds", org.json.JSONArray().apply { CameraAlertPrefs.enabledKinds(context).forEach { put(it.key) } })
+                .put("kindsByCamera", JSONObject().apply {
+                    CameraAlertPrefs.kindsByCamera.forEach { (did, kinds) ->
+                        put(did, org.json.JSONArray().apply { kinds.forEach { put(it.key) } })
+                    }
+                })
                 .put("cooldown", CameraAlertPrefs.cooldownSeconds(context))
                 .put("popup", CameraAlertPrefs.popupSeconds(context))
                 .put("quality", CameraAlertPrefs.quality(context))
                 .put("sound", CameraAlertPrefs.sound(context))
                 .put("corner", CameraAlertPrefs.corner(context))
                 .put("size", CameraAlertPrefs.popupSize(context))
-                .put("defaultCamera", CameraAlertPrefs.defaultCamera(context)))
+                .put("fullscreenCamera", CameraAlertPrefs.fullscreenCamera(context))
+                .put("fullscreenSoftware", CameraAlertPrefs.fullscreenSoftware(context))
+                .put("gridSoftware", CameraAlertPrefs.gridSoftware(context)))
             .put("events", events)
             .put("cameras", org.json.JSONArray().apply {
                 CameraAlertConfig.cameras(context).forEach { c ->

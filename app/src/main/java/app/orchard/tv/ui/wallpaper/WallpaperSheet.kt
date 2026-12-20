@@ -2,8 +2,11 @@ package app.orchard.tv.ui.wallpaper
 
 import android.os.Build
 import androidx.activity.compose.BackHandler
+import android.app.role.RoleManager
+import android.content.Context
 import android.content.Intent
 import android.provider.Settings
+import android.widget.Toast
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -21,12 +24,16 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.relocation.BringIntoViewResponder
 import androidx.compose.foundation.relocation.bringIntoViewResponder
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -46,6 +53,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -67,6 +77,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
@@ -74,8 +85,12 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -87,6 +102,9 @@ import app.orchard.tv.R
 import app.orchard.tv.camera.CameraAlertConfig
 import app.orchard.tv.camera.CameraAlertPrefs
 import app.orchard.tv.camera.CameraAlerts
+import app.orchard.tv.camera.CameraAuthState
+import app.orchard.tv.camera.CameraDevice
+import app.orchard.tv.camera.CameraEventCatalog
 import app.orchard.tv.camera.CameraEventKind
 import app.orchard.tv.camera.MiHomeAuthStore
 import app.orchard.tv.camera.MqttAuthStore
@@ -155,6 +173,8 @@ fun WallpaperSheet(
     homeStatus: HomeStatus,
     /** Control Center's update page, for a new version. */
     onUpdate: () -> Unit,
+    /** Start a settings page from the sheet (the Home picker in About). */
+    onOpen: (Intent) -> Unit,
     /** The sheet is all the way in (true) or not: Home need not draw under it then ([SheetCovers]). */
     onSettled: (Boolean) -> Unit = {},
     /** Draw the closed sheet once, nearly clear, so that its first opening is not its first draw (HomeScreen). */
@@ -217,8 +237,8 @@ fun WallpaperSheet(
             val contentFocus = remember { FocusRequester() }
             val scroll = rememberScrollState()
             val scope = rememberCoroutineScope()
-            // Weather and the phone page have no control on the right: Right stays on the rail.
-            val contentFocusable = page != SettingsPage.Weather && page != SettingsPage.Phone
+            // The phone page has no control on the right: Right stays on the rail.
+            val contentFocusable = page != SettingsPage.Phone
             // Focus waits for the sheet to settle, then goes to the rail (or to Hidden Apps).
             LaunchedEffect(visible, settled, focusTarget) {
                 if (!visible || !settled) return@LaunchedEffect
@@ -239,31 +259,38 @@ fun WallpaperSheet(
                 cancelRight = !contentFocusable,
             )
             Spacer(Modifier.width(24.dp))
-            Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(scroll).latestBringIntoView(scroll)) {
+            // The page title stays put while the settings scroll: once the first row has focus,
+            // there is nothing above it to focus, so the title could not be brought back into
+            // view after reading further down.
+            Column(Modifier.weight(1f).fillMaxHeight()) {
                 if (page != SettingsPage.Phone) {
                     BasicText(stringResource(page.title), style = Type.Title)
                     Spacer(Modifier.height(10.dp))
                 }
-                CompositionLocalProvider(LocalRailFocus provides railFocus) {
-                    when (page) {
-                        SettingsPage.Wallpaper -> WallpaperSettings(
-                            onAddFromPhone = {
-                                qrFromAddCard = true
-                                showPhoneQr = true
-                            },
-                            addFocus = addFromPhoneFocus,
-                            firstFocus = contentFocus,
-                        )
-                        SettingsPage.Home -> HomeSettings(hiddenCount, hiddenAppsFocus, onHiddenApps, onHomeLock, contentFocus)
-                        SettingsPage.Cameras -> CamerasSettings(contentFocus)
-                        SettingsPage.Screensaver -> ScreensaverSettings(onStartScreensaver, contentFocus)
-                        SettingsPage.Weather -> WeatherSettings()
-                        SettingsPage.Parents -> ParentsSettings(onPin, onKids, contentFocus)
-                        SettingsPage.About -> AboutSettings(homeStatus, onUpdate, scroll, scope, contentFocus)
-                        SettingsPage.Phone -> PhoneSettings()
+                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).latestBringIntoView(scroll)) {
+                    // Headroom for the focused first row/card growing a little at the top edge.
+                    Spacer(Modifier.height(8.dp))
+                    CompositionLocalProvider(LocalRailFocus provides railFocus) {
+                        when (page) {
+                            SettingsPage.Wallpaper -> WallpaperSettings(
+                                onAddFromPhone = {
+                                    qrFromAddCard = true
+                                    showPhoneQr = true
+                                },
+                                addFocus = addFromPhoneFocus,
+                                firstFocus = contentFocus,
+                            )
+                            SettingsPage.Home -> HomeSettings(hiddenCount, hiddenAppsFocus, onHiddenApps, onHomeLock, contentFocus)
+                            SettingsPage.Cameras -> CamerasSettings(contentFocus)
+                            SettingsPage.Screensaver -> ScreensaverSettings(onStartScreensaver, contentFocus)
+                            SettingsPage.Weather -> WeatherSettings(contentFocus)
+                            SettingsPage.Parents -> ParentsSettings(onPin, onKids, contentFocus)
+                            SettingsPage.About -> AboutSettings(homeStatus, onUpdate, onOpen, scroll, scope, contentFocus)
+                            SettingsPage.Phone -> PhoneSettings()
+                        }
                     }
+                    Spacer(Modifier.height(24.dp))
                 }
-                Spacer(Modifier.height(24.dp))
             }
         }
     }
@@ -441,101 +468,196 @@ private fun ScreensaverSettings(onStartScreensaver: () -> Unit, firstFocus: Focu
         val lifecycle = LocalLifecycleOwner.current.lifecycle
         var tvIsAerial by remember { mutableStateOf(SystemScreensaver.isAerials(context)) }
         var tvOwnsTiming by remember { mutableStateOf(SystemScreensaver.systemOwnsTiming(context)) }
-        val hasPicker = remember { SystemScreensaver.hasSaverPicker(context) }
+        // A configured system saver, or a TV that offers a saver page: either way the TV owns the
+        // screensaver and Aerial only supplies its content. No saver at all keeps Aerial's modes.
+        val hasPicker = remember {
+            SystemScreensaver.hasSystemSaver(context) || SystemScreensaver.hasSaverPicker(context)
+        }
+        var saverLabel by remember { mutableStateOf(SystemScreensaver.currentLabel(context)) }
         DisposableEffect(lifecycle) {
             val observer = LifecycleEventObserver { _, event ->
                 if (event == Lifecycle.Event.ON_RESUME) {
                     tvIsAerial = SystemScreensaver.isAerials(context)
                     tvOwnsTiming = SystemScreensaver.systemOwnsTiming(context)
+                    saverLabel = SystemScreensaver.currentLabel(context)
                 }
             }
             lifecycle.addObserver(observer)
             onDispose { lifecycle.removeObserver(observer) }
         }
-        // Content can only be chosen once the TV shows Aerial. On a TV without the
-        // picker, Aerial's own timer is the only one, so the content applies at once.
-        val contentEnabled = tvIsAerial || !hasPicker
+        // The TV's screen saver is the one that starts; Aerial only supplies its content while
+        // it is the chosen saver. A TV without a saver page keeps Aerial's own timer and modes.
         if (hasPicker) SettingRow(
-            R.string.ss_shown_by,
-            stringResource(if (tvIsAerial) R.string.ss_shown_by_on else R.string.ss_shown_by_off),
+            R.string.ss_system_saver,
+            stringResource(if (tvIsAerial) R.string.ss_shown_by_on else R.string.ss_system_saver_hint),
             note, first = true,
         ) {
-            Chip(stringResource(R.string.ss_aerial), on = tvIsAerial, focusRequester = firstFocus) {
-                val page = SystemProbe.screensaverSettingsIntent(context)
-                    ?: Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                SystemProbe.startSettingsIntent(context, page)
-            }
-        }
-        SettingRow(
-            R.string.ss_kind,
-            when {
-                !contentEnabled -> stringResource(R.string.ss_kind_waiting)
-                mode == ScreensaverMode.Videos -> stringResource(R.string.ss_videos_hint)
-                mode == ScreensaverMode.Sleep -> stringResource(R.string.ss_sleep_hint)
-                AerialSettings.backStartsScreensaver -> stringResource(R.string.ss_back_hint)
-                else -> null
-            },
-            note, first = !hasPicker,
-        ) {
-            ScreensaverChoice(
-                onStartScreensaver,
-                contentEnabled = contentEnabled,
-                systemTiming = tvOwnsTiming,
-                onFocusMode = { focusedMode = it },
-                firstFocus = if (!hasPicker) firstFocus else null,
+            ActionChip(
+                saverLabel ?: stringResource(R.string.ss_system_saver_unset),
+                Glyph.ChevronRight,
+                onClick = {
+                    val page = SystemScreensaver.settingsIntent(context)
+                        ?: Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    SystemProbe.startSettingsIntent(context, page)
+                },
+                focusRequester = firstFocus,
             )
         }
-        // Only the qualities this TV can play; a 1080p-only TV has nothing to choose.
-        val qualities = remember { AerialFormats.supported(context) }
-        if (qualities.size > 1) {
-            // The films kept on the TV (AerialSet, AerialStream): how many, how much
-            // space at most, and how they change. In place of the quality's own note,
-            // as a note shows two lines at most.
-            val keeps = stringResource(
-                R.string.ss_aerial_keeps,
-                remember { android.text.format.Formatter.formatShortFileSize(context, AerialStream.keepLimit(context)) },
-                AerialSet.MAX,
+        if (hasPicker && !tvIsAerial) {
+            BasicText(
+                stringResource(R.string.ss_choose_aerial),
+                style = Type.Caption.copy(color = Palette.SecondaryLabel),
+                modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 10.dp),
+            )
+        } else {
+            SettingRow(
+                R.string.ss_kind,
+                when {
+                    mode == ScreensaverMode.Videos -> stringResource(R.string.ss_videos_hint)
+                    mode == ScreensaverMode.Sleep -> stringResource(R.string.ss_sleep_hint)
+                    AerialSettings.backStartsScreensaver -> stringResource(R.string.ss_back_hint)
+                    else -> null
+                },
+                note, first = !hasPicker,
+            ) {
+                ScreensaverChoice(
+                    onStartScreensaver,
+                    contentEnabled = true,
+                    systemTiming = tvOwnsTiming,
+                    onFocusMode = { focusedMode = it },
+                    firstFocus = if (!hasPicker) firstFocus else null,
+                )
+            }
+            // Only the qualities this TV can play; a 1080p-only TV has nothing to choose.
+            val qualities = remember { AerialFormats.supported(context) }
+            if (qualities.size > 1) {
+                // The films kept on the TV (AerialSet, AerialStream): how many, how much
+                // space at most, and how they change. In place of the quality's own note,
+                // as a note shows two lines at most.
+                val keeps = stringResource(
+                    R.string.ss_aerial_keeps,
+                    remember { android.text.format.Formatter.formatShortFileSize(context, AerialStream.keepLimit(context)) },
+                    AerialSet.MAX,
+                )
+                Choices(
+                    R.string.ss_quality, keeps, note,
+                    listOf(AerialQuality.Auto to R.string.ss_quality_auto, AerialQuality.Hd to R.string.ss_quality_hd) +
+                        listOf(AerialQuality.Uhd to R.string.ss_quality_uhd, AerialQuality.DolbyVision to R.string.ss_quality_dv)
+                            .filter { it.first in qualities },
+                    AerialSettings.aerialQuality, AerialSettings::chooseAerialQuality,
+                )
+            }
+            // The clock screensaver is its clock, and the others show none.
+            if (Wallpapers.screensaver == ScreensaverMode.Aerial || Wallpapers.screensaver == ScreensaverMode.Photos) Choices(
+                R.string.ss_show_time, stringResource(R.string.ss_show_time_hint), note,
+                listOf(true to R.string.st_on, false to R.string.st_off),
+                AerialSettings.screensaverClock, AerialSettings::chooseScreensaverClock,
+            )
+            if (Wallpapers.screensaver == ScreensaverMode.Aerial || Wallpapers.screensaver == ScreensaverMode.Photos) Choices(
+                R.string.ss_show_caption, stringResource(R.string.ss_show_caption_hint), note,
+                listOf(true to R.string.st_on, false to R.string.st_off),
+                AerialSettings.screensaverCaption, AerialSettings::chooseScreensaverCaption,
+            )
+            // The TV's own page sets the time while it shows Aerial; Aerial's timer would
+            // only start it early (see MainActivity.restartIdleTimer).
+            if (!tvOwnsTiming) Choices(
+                R.string.ss_delay, null, note,
+                AerialSettings.screensaverChoices.map {
+                    it to if (it == AerialSettings.NEVER) stringResource(R.string.ss_never) else stringResource(R.string.ss_minutes, it)
+                },
+                AerialSettings.screensaverMinutes, AerialSettings::chooseScreensaverMinutes,
             )
             Choices(
-                R.string.ss_quality, keeps, note,
-                listOf(AerialQuality.Auto to R.string.ss_quality_auto, AerialQuality.Hd to R.string.ss_quality_hd) +
-                    listOf(AerialQuality.Uhd to R.string.ss_quality_uhd, AerialQuality.DolbyVision to R.string.ss_quality_dv)
-                        .filter { it.first in qualities },
-                AerialSettings.aerialQuality, AerialSettings::chooseAerialQuality,
+                R.string.ss_back, stringResource(R.string.ss_back_choice_hint), note,
+                listOf(true to R.string.ss_back_on, false to R.string.ss_back_off),
+                AerialSettings.backStartsScreensaver, AerialSettings::chooseBackStartsScreensaver,
             )
         }
-        // The clock screensaver is its clock, and the others show none.
-        if (Wallpapers.screensaver == ScreensaverMode.Aerial || Wallpapers.screensaver == ScreensaverMode.Photos) Choices(
-            R.string.ss_show_time, stringResource(R.string.ss_show_time_hint), note,
-            listOf(true to R.string.st_on, false to R.string.st_off),
-            AerialSettings.screensaverClock, AerialSettings::chooseScreensaverClock,
-        )
-        if (Wallpapers.screensaver == ScreensaverMode.Aerial || Wallpapers.screensaver == ScreensaverMode.Photos) Choices(
-            R.string.ss_show_caption, stringResource(R.string.ss_show_caption_hint), note,
-            listOf(true to R.string.st_on, false to R.string.st_off),
-            AerialSettings.screensaverCaption, AerialSettings::chooseScreensaverCaption,
-        )
-        // The TV's own page sets the time while it shows Aerial; Aerial's timer would
-        // only start it early (see MainActivity.restartIdleTimer).
-        if (!tvOwnsTiming) Choices(
-            R.string.ss_delay, null, note,
-            AerialSettings.screensaverChoices.map {
-                it to if (it == AerialSettings.NEVER) stringResource(R.string.ss_never) else stringResource(R.string.ss_minutes, it)
-            },
-            AerialSettings.screensaverMinutes, AerialSettings::chooseScreensaverMinutes,
-        )
-        Choices(
-            R.string.ss_back, stringResource(R.string.ss_back_choice_hint), note,
-            listOf(true to R.string.ss_back_on, false to R.string.ss_back_off),
-            AerialSettings.backStartsScreensaver, AerialSettings::chooseBackStartsScreensaver,
-        )
     }
 }
 
 @Composable
-private fun WeatherSettings() {
+private fun WeatherSettings(firstFocus: FocusRequester) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var entering by remember { mutableStateOf(false) }
     Group(stringResource(if (Weather.chosen) R.string.wp_weather_chosen else R.string.wp_weather_guessed)) { note ->
         SettingRow(R.string.wp_weather_city, null, note, first = true) { WeatherValue() }
+        SettingRow(R.string.weather_city_set, stringResource(R.string.weather_city_hint), note) {
+            ActionChip(stringResource(R.string.weather_city_set), Glyph.ChevronRight, onClick = { entering = true }, focusRequester = firstFocus)
+        }
+        if (Weather.chosen) SettingRow(R.string.weather_auto, null, note) {
+            ActionChip(stringResource(R.string.weather_auto), Glyph.Globe, onClick = {
+                Weather.useNetworkLocation()
+                // The row goes away with the fixed city: return focus to the row that stays.
+                scope.launch {
+                    withFrameNanos { }
+                    withFrameNanos { }
+                    runCatching { firstFocus.requestFocus() }
+                }
+            })
+        }
+    }
+    if (entering) WeatherCityDialog(
+        onDismiss = { entering = false },
+        onSubmit = { name ->
+            scope.launch {
+                val found = Weather.choose(name)
+                entering = false
+                Toast.makeText(
+                    context,
+                    if (found) context.getString(R.string.weather_city_saved, Weather.place ?: name) else context.getString(R.string.weather_city_none),
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        },
+    )
+}
+
+/** A TV keyboard for naming the weather city; the phone page has the same lookup. */
+@Composable
+private fun WeatherCityDialog(onDismiss: () -> Unit, onSubmit: (String) -> Unit) {
+    var value by remember { mutableStateOf("") }
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier
+                .width(520.dp)
+                .smoothBackground(Palette.Glass, 22.dp)
+                .smoothBorder(1.dp, Palette.Hairline, 22.dp)
+                .padding(24.dp),
+        ) {
+            BasicText(stringResource(R.string.weather_city_title), style = Type.Headline)
+            Spacer(Modifier.height(16.dp))
+            BasicTextField(
+                value = value,
+                onValueChange = { value = it },
+                singleLine = true,
+                textStyle = Type.Body.copy(color = Palette.Label),
+                cursorBrush = SolidColor(Palette.Focus),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { if (value.isNotBlank()) onSubmit(value.trim()) }),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .smoothBackground(Palette.FillStrong, 12.dp)
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                    .focusRequester(focus),
+            )
+            Spacer(Modifier.height(20.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ActionChip(stringResource(R.string.files_cancel), Glyph.ChevronLeft, onClick = onDismiss)
+                ActionChip(stringResource(R.string.weather_city_set), Glyph.Check, onClick = {
+                    if (value.isNotBlank()) onSubmit(value.trim())
+                })
+            }
+        }
+    }
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        runCatching { focus.requestFocus() }
+        keyboard?.show()
     }
 }
 
@@ -544,8 +666,8 @@ private fun CamerasSettings(firstFocus: FocusRequester) {
     val context = LocalContext.current
     // Both Xiaomi sessions are set up from the TV's own QR page: one code for the live view,
     // one for alerts. The phone page stays a separate entry, not a step in the camera flow.
-    // The stores are reread when the owner comes back from that page, so the rows show whether
-    // the scan actually finished.
+    // The stores are reread when the owner comes back from that page, and when the phone page
+    // changes them while this sheet stays open (CameraAuthState).
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var statusTick by remember { mutableIntStateOf(0) }
     DisposableEffect(lifecycle) {
@@ -555,11 +677,14 @@ private fun CamerasSettings(firstFocus: FocusRequester) {
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
-    val miHome = remember(statusTick) { MiHomeAuthStore.load(context) }
-    val miHomeReauth = remember(statusTick) { MiHomeAuthStore.needsReauth(context) }
-    val alertAuth = remember(statusTick) { MqttAuthStore.load(context) }
+    val authVersion = CameraAuthState.version
+    val camerasVersion = CameraAlertConfig.version
+    val miHome = remember(statusTick, authVersion) { MiHomeAuthStore.load(context) }
+    val miHomeReauth = remember(statusTick, authVersion) { MiHomeAuthStore.needsReauth(context) }
+    val alertAuth = remember(statusTick, authVersion) { MqttAuthStore.load(context) }
     val miHomeReady = miHome != null && !miHomeReauth
     val alertReady = alertAuth.authorized && !alertAuth.needsReauth
+    val cameras = remember(camerasVersion) { CameraAlertConfig.cameras(context) }
     Group { note ->
         SettingRow(
             R.string.cam_status_title,
@@ -568,7 +693,9 @@ private fun CamerasSettings(firstFocus: FocusRequester) {
             first = true,
         ) {
             when {
-                miHomeReady && alertReady -> StatusValue(stringResource(R.string.cam_status_both))
+                // Even when both are signed in the row keeps its QR action, so it stays a focus
+                // target: Up from the camera list brings the whole top card back into view.
+                miHomeReady && alertReady -> SignedInRow(R.string.cam_status_both, firstFocus)
                 miHomeReady -> SignedInRow(R.string.cam_status_mihome_only, firstFocus)
                 alertReady -> SignedInRow(R.string.cam_status_alerts_only, firstFocus)
                 miHomeReauth || alertAuth.needsReauth -> SignedInRow(R.string.cam_status_reauth, firstFocus)
@@ -576,24 +703,28 @@ private fun CamerasSettings(firstFocus: FocusRequester) {
             }
         }
     }
+    // The reminder switch comes first, then one tab per camera for the events that camera can
+    // actually raise (multi-select chips), then the settings shared by every popup.
     Group { note ->
         Choices(
             R.string.cam_enable, stringResource(R.string.cam_enable_hint), note,
             listOf(false to R.string.st_off, true to R.string.st_on),
             AerialSettings.cameraAlerts, AerialSettings::chooseCameraAlerts,
             first = true,
-            focusRequester = if (miHomeReady && alertReady) firstFocus else null,
         )
-        if (AerialSettings.cameraAlerts) {
-            EventChoice(R.string.cam_event_baby_cry, CameraEventKind.BabyCry, note)
-            EventChoice(R.string.cam_event_person, CameraEventKind.Person, note)
-            EventChoice(R.string.cam_event_motion, CameraEventKind.Motion, note)
-            EventChoice(R.string.cam_event_loud, CameraEventKind.LoudSound, note)
-            EventChoice(R.string.cam_event_pet, CameraEventKind.Pet, note)
+    }
+    if (AerialSettings.cameraAlerts) {
+        if (cameras.isNotEmpty()) {
+            Group(stringResource(R.string.cam_sources_hint)) { note ->
+                CameraAlertFeatures(context, cameras, note)
+            }
+        }
+        Group { note ->
             Choices(
                 R.string.cam_popup_duration, null, note,
                 listOf(10, 15, 25, 40).map { it to stringResource(R.string.cam_seconds, it) },
                 CameraAlertPrefs.popupSeconds, { CameraAlertPrefs.setPopupSeconds(context, it) },
+                first = true,
             )
             Choices(
                 R.string.cam_size, null, note,
@@ -603,12 +734,6 @@ private fun CamerasSettings(firstFocus: FocusRequester) {
                     "large" to R.string.cam_size_large,
                 ),
                 CameraAlertPrefs.popupSize, { CameraAlertPrefs.setPopupSize(context, it) },
-            )
-            val cameras = remember(CameraAlertConfig.version) { CameraAlertConfig.cameras(context) }
-            if (cameras.isNotEmpty()) Choices(
-                R.string.cam_default_camera, null, note,
-                listOf("" to R.string.cam_default_none) + cameras.map { it.did to it.name },
-                CameraAlertPrefs.defaultCamera, { CameraAlertPrefs.setDefaultCamera(context, it) },
             )
             Choices(
                 R.string.cam_corner, null, note,
@@ -631,6 +756,127 @@ private fun CamerasSettings(firstFocus: FocusRequester) {
                     listOf(30, 60, 120, 300).map { it to stringResource(R.string.cam_seconds, it) },
                 CameraAlertPrefs.cooldownSeconds, { CameraAlertPrefs.setCooldownSeconds(context, it) },
             )
+        }
+    }
+    // The camera page itself: one or several live previews, which one opens full screen first,
+    // and how the grid arranges and hides cameras. Moving and hiding also live in the grid itself.
+    if (cameras.isNotEmpty()) Group { note ->
+        Choices(
+            R.string.cam_decode_fullscreen, stringResource(R.string.cam_decode_fullscreen_hint), note,
+            listOf(true to R.string.cam_decode_software, false to R.string.cam_decode_hardware),
+            CameraAlertPrefs.fullscreenSoftware(context), { CameraAlertPrefs.setFullscreenSoftware(context, it) },
+            first = true,
+        )
+        Choices(
+            R.string.cam_decode_grid, stringResource(R.string.cam_decode_grid_hint), note,
+            listOf(true to R.string.cam_decode_software, false to R.string.cam_decode_hardware),
+            CameraAlertPrefs.gridSoftware(context), { CameraAlertPrefs.setGridSoftware(context, it) },
+        )
+        Choices(
+            R.string.cam_grid_multi, stringResource(R.string.cam_grid_multi_hint), note,
+            listOf(false to R.string.st_off, true to R.string.st_on),
+            CameraAlertPrefs.gridMulti(context), { CameraAlertPrefs.setGridMulti(context, it) },
+        )
+        CameraChipChoice(
+            title = R.string.cam_default_fullscreen,
+            hint = R.string.cam_default_fullscreen_hint,
+            noneLabel = R.string.cam_grid,
+            cameras = cameras,
+            current = CameraAlertPrefs.fullscreenCamera(context),
+            onChoose = { CameraAlertPrefs.setFullscreenCamera(context, it) },
+            note = note,
+        )
+        CameraChipMultiChoice(
+            title = R.string.cam_hidden_cameras,
+            hint = R.string.cam_hidden_cameras_hint,
+            cameras = cameras,
+            selected = CameraAlertPrefs.hiddenCameras(context),
+            onToggle = { did -> CameraAlertPrefs.setCameraHidden(context, did, did !in CameraAlertPrefs.hiddenCameras(context)) },
+            note = note,
+        )
+    }
+}
+
+/** A camera list whose long names wrap onto another line instead of hiding the label. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CameraChipChoice(
+    title: Int,
+    hint: Int,
+    noneLabel: Int,
+    cameras: List<CameraDevice>,
+    current: String,
+    onChoose: (String) -> Unit,
+    note: (String?) -> Unit,
+    first: Boolean = false,
+) {
+    val hintText = stringResource(hint)
+    var focused by remember { mutableStateOf(false) }
+    LaunchedEffect(focused) { if (focused) note(hintText) }
+    if (!first) Box(Modifier.padding(start = 18.dp).fillMaxWidth().height(1.dp).background(Palette.Hairline))
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 18.dp, end = 10.dp, top = 12.dp, bottom = 12.dp)
+            .onFocusChanged {
+                if (it.hasFocus && !focused) note(hintText)
+                focused = it.hasFocus
+            },
+    ) {
+        BasicText(stringResource(title), style = Type.Body, maxLines = 1)
+        Spacer(Modifier.height(8.dp))
+        val options = listOf("" to stringResource(noneLabel)) +
+            cameras.map { it.did to it.name.ifBlank { it.did } }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            options.forEachIndexed { index, (value, label) ->
+                Chip(
+                    label,
+                    on = current == value,
+                    rowStart = index == 0,
+                    rowEnd = index == options.lastIndex,
+                ) { onChoose(value) }
+            }
+        }
+    }
+}
+
+/** Multi-select variant of [CameraChipChoice]: each camera is a toggle pill. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CameraChipMultiChoice(
+    title: Int,
+    hint: Int,
+    cameras: List<CameraDevice>,
+    selected: Set<String>,
+    onToggle: (String) -> Unit,
+    note: (String?) -> Unit,
+    first: Boolean = false,
+) {
+    val hintText = stringResource(hint)
+    var focused by remember { mutableStateOf(false) }
+    LaunchedEffect(focused) { if (focused) note(hintText) }
+    if (!first) Box(Modifier.padding(start = 18.dp).fillMaxWidth().height(1.dp).background(Palette.Hairline))
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 18.dp, end = 10.dp, top = 12.dp, bottom = 12.dp)
+            .onFocusChanged {
+                if (it.hasFocus && !focused) note(hintText)
+                focused = it.hasFocus
+            },
+    ) {
+        BasicText(stringResource(title), style = Type.Body, maxLines = 1)
+        Spacer(Modifier.height(8.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            cameras.forEachIndexed { index, camera ->
+                val did = camera.did
+                Chip(
+                    camera.name.ifBlank { did },
+                    on = did in selected,
+                    rowStart = index == 0,
+                    rowEnd = index == cameras.lastIndex,
+                ) { onToggle(did) }
+            }
         }
     }
 }
@@ -676,19 +922,165 @@ private fun CameraQrChip(focusRequester: FocusRequester? = null) {
     )
 }
 
-/** One event kind's switch; the kind set is the Compose state the service also reads. */
+/**
+ * Camera tabs with the events that camera model can actually raise. Each event is a toggle pill;
+ * ticking none leaves that camera quiet (and clears its overall alert flag for the phone page).
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun EventChoice(label: Int, kind: CameraEventKind, note: (String?) -> Unit) {
-    val context = LocalContext.current
-    Choices(
-        label, null, note,
-        listOf(false to R.string.st_off, true to R.string.st_on),
-        kind in CameraAlertPrefs.enabledKinds,
-        { on ->
-            val current = CameraAlertPrefs.enabledKinds
-            CameraAlertPrefs.setEnabledKinds(context, if (on) current + kind else current - kind)
+private fun CameraAlertFeatures(
+    context: Context,
+    cameras: List<CameraDevice>,
+    note: (String?) -> Unit,
+) {
+    val hintText = stringResource(R.string.cam_sources_hint)
+    var focused by remember { mutableStateOf(false) }
+    LaunchedEffect(focused) { if (focused) note(hintText) }
+    var selectedDid by remember { mutableStateOf(cameras.firstOrNull()?.did.orEmpty()) }
+    LaunchedEffect(cameras) {
+        if (cameras.none { it.did == selectedDid }) selectedDid = cameras.firstOrNull()?.did.orEmpty()
+    }
+    // The auto-fetched catalog may not have an unfamiliar model yet; fetch it once in the
+    // background and recompose when the event list changes.
+    var catalogTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(cameras) {
+        runCatching {
+            withContext(Dispatchers.IO) { CameraEventCatalog.refresh(context, cameras.map { it.model }) }
+        }
+        catalogTick++
+    }
+    val catalog = remember(catalogTick) { CameraEventCatalog.load(context) }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 18.dp, end = 10.dp, top = 12.dp, bottom = 12.dp)
+            .onFocusChanged {
+                if (it.hasFocus && !focused) note(hintText)
+                focused = it.hasFocus
+            },
+    ) {
+        BasicText(stringResource(R.string.cam_sources), style = Type.Body, maxLines = 1)
+        Spacer(Modifier.height(6.dp))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            cameras.forEachIndexed { index, camera ->
+                AlertCameraTab(
+                    label = camera.name.ifBlank { camera.did },
+                    selected = camera.did == selectedDid,
+                    rowStart = index == 0,
+                    rowEnd = index == cameras.lastIndex,
+                ) { selectedDid = camera.did }
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.Hairline))
+        val camera = cameras.firstOrNull { it.did == selectedDid } ?: cameras.first()
+        val modelKinds = catalog.kindsFor(camera.model)
+        val kinds = if (modelKinds.isNullOrEmpty()) CameraEventKind.entries else modelKinds
+        val enabled = CameraAlertPrefs.kindsFor(context, camera)
+        Spacer(Modifier.height(14.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            kinds.forEachIndexed { index, kind ->
+                val on = kind in enabled
+                Chip(
+                    stringResource(eventLabelRes(kind)),
+                    on = on,
+                    rowStart = index == 0,
+                    rowEnd = index == kinds.lastIndex,
+                ) {
+                    val next = if (on) enabled - kind else enabled + kind
+                    CameraAlertPrefs.setKindsFor(context, camera.did, next)
+                    CameraAlertConfig.save(
+                        context,
+                        CameraAlertConfig.cameras(context).map {
+                            if (it.did == camera.did) it.copy(alerts = next.isNotEmpty()) else it
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * One tab in the camera underline bar: the selected tab keeps a white label and a short white
+ * bar underneath when focus moves down to the event chips; focus itself is the usual near-white
+ * plate around the label.
+ */
+@Composable
+private fun AlertCameraTab(
+    label: String,
+    selected: Boolean,
+    rowStart: Boolean,
+    rowEnd: Boolean,
+    onClick: () -> Unit,
+) {
+    val rail = LocalRailFocus.current
+    Pressable(
+        onClick = onClick,
+        focusedScale = 1.06f,
+        modifier = Modifier.focusProperties {
+            if (rowStart) left = rail ?: FocusRequester.Cancel
+            if (rowEnd) right = FocusRequester.Cancel
         },
-    )
+    ) { state ->
+        val plate by animateColorAsState(
+            if (state.focused) Palette.Focus else Color.Transparent,
+            tween(140, easing = Motion.EaseOut),
+            label = "alert-tab-plate",
+        )
+        val indicator by animateColorAsState(
+            if (selected) Palette.Label else Color.Transparent,
+            tween(140, easing = Motion.EaseOut),
+            label = "alert-tab-indicator",
+        )
+        val fg = when {
+            state.focused -> Palette.OnFocus
+            selected -> Palette.Label
+            else -> Palette.SecondaryLabel
+        }
+        Column(
+            Modifier.drawBehind {
+                if (indicator.alpha > 0f) {
+                    val inset = 12.dp.toPx()
+                    val thickness = 3.dp.toPx()
+                    drawRoundRect(
+                        color = indicator,
+                        topLeft = Offset(inset, size.height - thickness),
+                        size = Size(size.width - inset * 2, thickness),
+                        cornerRadius = CornerRadius(thickness / 2, thickness / 2),
+                    )
+                }
+            },
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(50))
+                    .drawBehind { drawRect(plate) }
+                    .height(38.dp)
+                    .padding(horizontal = 18.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                BasicText(label, style = Type.Body.copy(color = fg), maxLines = 1)
+            }
+            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(3.dp))
+        }
+    }
+}
+
+private fun eventLabelRes(kind: CameraEventKind): Int = when (kind) {
+    CameraEventKind.BabyCry -> R.string.cam_event_baby_cry
+    CameraEventKind.Motion -> R.string.cam_event_motion
+    CameraEventKind.Person -> R.string.cam_event_person
+    CameraEventKind.LoudSound -> R.string.cam_event_loud
+    CameraEventKind.Pet -> R.string.cam_event_pet
+    CameraEventKind.Doorbell -> R.string.cam_event_doorbell
+    CameraEventKind.SomeoneAtDoor -> R.string.cam_event_at_door
+    CameraEventKind.SomeonePassedBy -> R.string.cam_event_passed_by
+    CameraEventKind.Tamper -> R.string.cam_event_tamper
 }
 
 @Composable
@@ -718,10 +1110,12 @@ private fun ParentsSettings(onPin: (Boolean) -> Unit, onKids: () -> Unit, firstF
 private fun AboutSettings(
     homeStatus: HomeStatus,
     onUpdate: () -> Unit,
+    onOpen: (Intent) -> Unit,
     scroll: ScrollState,
     scope: CoroutineScope,
     firstFocus: FocusRequester,
 ) {
+    val context = LocalContext.current
     // About Aerial, last (issue #1606): Control Center shows only a new version.
     Group(stringResource(R.string.cc_about_version, Updates.current) + " · " + BuildConfig.FLAVOR) { note ->
         val latest = Updates.available
@@ -737,18 +1131,39 @@ private fun AboutSettings(
                 )
             }
         }
-        val (dot, label) = when (homeStatus) {
-            HomeStatus.Default -> Palette.Green to R.string.cc_home_default
-            HomeStatus.Guarded -> Palette.Green to R.string.cc_home_guarded
-            HomeStatus.NotDefault -> Palette.Orange to R.string.cc_home_not_default
-        }
-        // Not a control: shown as a row of the group, without focus.
-        Box(Modifier.padding(start = 18.dp).fillMaxWidth().height(1.dp).background(Palette.Hairline))
-        Row(Modifier.fillMaxWidth().height(58.dp).padding(start = 18.dp, end = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-            BasicText(stringResource(label), style = Type.Body, modifier = Modifier.weight(1f), maxLines = 1)
-            Box(Modifier.size(10.dp).clip(CircleShape).background(dot))
+        if (homeStatus == HomeStatus.NotDefault) {
+            // The reminder used to be a dead row; now it takes the viewer to the TV's Home picker.
+            SettingRow(R.string.cc_home_not_default, stringResource(R.string.cc_setup_body), note) {
+                ActionChip(stringResource(R.string.cc_setup_home), Glyph.ChevronRight, onClick = {
+                    onOpen(homePickerIntent(context))
+                })
+            }
+        } else {
+            val (dot, label) = when (homeStatus) {
+                HomeStatus.Default -> Palette.Green to R.string.cc_home_default
+                HomeStatus.Guarded -> Palette.Green to R.string.cc_home_guarded
+                else -> Palette.Orange to R.string.cc_home_not_default
+            }
+            // Not a control: shown as a row of the group, without focus.
+            Box(Modifier.padding(start = 18.dp).fillMaxWidth().height(1.dp).background(Palette.Hairline))
+            Row(Modifier.fillMaxWidth().height(58.dp).padding(start = 18.dp, end = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+                BasicText(stringResource(label), style = Type.Body, modifier = Modifier.weight(1f), maxLines = 1)
+                Box(Modifier.size(10.dp).clip(CircleShape).background(dot))
+            }
         }
     }
+}
+
+/** The TV's Home picker; the role dialog where the settings page is missing (Android 10+). */
+private fun homePickerIntent(context: Context): Intent {
+    SystemProbe.homeSettingsIntent(context)?.let { return it }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        val roles = context.getSystemService(RoleManager::class.java)
+        if (roles?.isRoleAvailable(RoleManager.ROLE_HOME) == true) {
+            return roles.createRequestRoleIntent(RoleManager.ROLE_HOME)
+        }
+    }
+    return Intent(Settings.ACTION_SETTINGS)
 }
 
 @Composable
@@ -1113,6 +1528,11 @@ private fun Group(note: String? = null, rows: @Composable ColumnScope.(note: (St
  */
 @Composable
 private fun SettingRow(label: Int, hint: String?, note: (String?) -> Unit, first: Boolean = false, control: @Composable () -> Unit) {
+    SettingRow(stringResource(label), hint, note, first, control)
+}
+
+@Composable
+private fun SettingRow(label: String, hint: String?, note: (String?) -> Unit, first: Boolean = false, control: @Composable () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     LaunchedEffect(focused, hint) { if (focused) note(hint) }
     if (!first) Box(Modifier.padding(start = 18.dp).fillMaxWidth().height(1.dp).background(Palette.Hairline))
@@ -1128,7 +1548,7 @@ private fun SettingRow(label: Int, hint: String?, note: (String?) -> Unit, first
             },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BasicText(stringResource(label), style = Type.Body, modifier = Modifier.weight(1f), maxLines = 1)
+        BasicText(label, style = Type.Body, modifier = Modifier.weight(1f), maxLines = 1)
         control()
     }
 }
@@ -1183,7 +1603,7 @@ private fun PinChoice(onPin: (on: Boolean) -> Unit, focusRequester: FocusRequest
     }
 }
 
-/** Where the weather is for and what it is now. The city is set on the phone page. */
+/** Where the weather is for and what it is now. The city can be set here or on the phone page. */
 @Composable
 private fun WeatherValue() {
     val w = Weather.now

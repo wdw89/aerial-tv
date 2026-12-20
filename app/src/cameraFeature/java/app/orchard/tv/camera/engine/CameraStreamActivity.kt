@@ -1,7 +1,10 @@
 package app.orchard.tv.camera.engine
 
 import android.app.Activity
+import android.content.Intent
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
@@ -20,6 +23,8 @@ import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import app.orchard.tv.BuildConfig
@@ -51,13 +56,18 @@ class CameraStreamActivity : Activity(), SurfaceHolder.Callback {
     private lateinit var title: TextView
     private lateinit var status: TextView
     private lateinit var errorText: TextView
-    private lateinit var soundButton: TextView
+    private lateinit var soundButton: ImageButton
     private lateinit var qualityButton: TextView
-    private lateinit var backButton: TextView
+    private lateinit var backButton: View
+    private var qualityMenu: LinearLayout? = null
+    private var qualityMenuOpen = false
     private var fake = false
     private var cameraModel = ""
     private var cameraName = ""
     private var quality = "auto"
+    private var decodeSoftware = true
+    /** Resolution class of the picture actually decoded, 0 until first frame restarts the label. */
+    private var actualQualityLabel = 0
     private var listening = false
     private var motorised = false
     private var controlsVisible = true
@@ -93,7 +103,14 @@ class CameraStreamActivity : Activity(), SurfaceHolder.Callback {
         cameraName = camera.name.ifBlank { camera.did }
         motorised = CameraModels.motorised(camera.model) ||
             CameraModelSpec.cached(this, camera.model) == true
-        quality = intent.getStringExtra("quality") ?: CameraAlertPrefs.quality(this)
+        decodeSoftware = if (fake) true else CameraAlertPrefs.fullscreenSoftware(this)
+        // Default is Auto: it asks for the clearest stream the chosen decoder keeps up with.
+        val requested = intent.getStringExtra("quality") ?: CameraAlertPrefs.quality(this)
+        quality = if (requested == "auto" || CameraModels.qualityOption(camera.model, requested) != null) {
+            requested
+        } else {
+            "auto"
+        }
         listening = CameraAlertPrefs.sound(this)
         if (!fake) {
             val restored = MiHomeSession.restore(this)
@@ -107,20 +124,26 @@ class CameraStreamActivity : Activity(), SurfaceHolder.Callback {
 
         root = FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
-            isFocusable = true
-            isFocusableInTouchMode = true
+            // The controls take focus; the picture itself must not swallow the arrow keys.
+            isFocusable = false
         }
+        // A SurfaceView: software decoding never takes the TV's single main display path, and the
+        // video layer then goes to a hardware plane instead of being drawn through the window's
+        // GPU on every frame.
         surface = SurfaceView(this).apply { holder.addCallback(this@CameraStreamActivity) }
         root.addView(surface, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         root.addView(bottomScrim(), FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(130), Gravity.BOTTOM))
         buildTopBar()
         buildBottomBar()
+        buildQualityMenu()
         buildBackButton()
         buildErrorCard()
         setContentView(root)
-        root.requestFocus()
+        backButton.post { runCatching { backButton.requestFocus() } }
         if (fake) {
             status.text = getString(R.string.cam_live) + " · 1920×1080"
+            actualQualityLabel = CameraModels.qualityLabelRes(1920, 1080)
+            updateButtons()
         }
         showControls()
         // A model not in CameraModels: ask the public MIoT spec for ptz-camera and add the
@@ -162,20 +185,21 @@ class CameraStreamActivity : Activity(), SurfaceHolder.Callback {
         }
         nameColumn = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = pill(0xB3000000.toInt(), 18)
-            setPadding(dp(14), dp(8), dp(16), dp(9))
+            gravity = Gravity.END
         }
-        title = TextView(this).apply {
+        title = OutlinedText(this).apply {
             text = cameraName
             setTextColor(Color.WHITE)
             textSize = 18f
             maxLines = 1
             maxWidth = dp(420)
+            gravity = Gravity.END
             ellipsize = android.text.TextUtils.TruncateAt.END
         }
-        status = TextView(this).apply {
+        status = OutlinedText(this).apply {
             setTextColor(0xFFB8BCC6.toInt())
             textSize = 12f
+            gravity = Gravity.END
             text = getString(R.string.cam_popup_connecting)
         }
         nameColumn.addView(title)
@@ -193,8 +217,22 @@ class CameraStreamActivity : Activity(), SurfaceHolder.Callback {
             gravity = Gravity.CENTER
             setPadding(dp(24), dp(12), dp(24), dp(24))
         }
-        soundButton = PillButton("").apply { setOnClickListener { toggleSound() } }
-        qualityButton = PillButton("").apply { setOnClickListener { cycleQuality() } }
+        soundButton = ImageButton(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            isFocusable = true
+            isFocusableInTouchMode = true
+            background = StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_focused), pill(Color.WHITE, 22))
+                addState(intArrayOf(), pill(0x99000000.toInt(), 22).apply { setStroke(dp(1), 0x4DFFFFFF.toInt()) })
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(42), dp(42)).apply {
+                marginStart = dp(8); marginEnd = dp(8)
+            }
+            setOnClickListener { toggleSound() }
+            setOnFocusChangeListener { v, focused -> (v as ImageButton).setColorFilter(if (focused) Color.BLACK else Color.WHITE) }
+        }
+        qualityButton = PillButton("").apply { setOnClickListener { openQualityMenu() } }
         bottomBar.addView(soundButton)
         bottomBar.addView(qualityButton)
         ptzGroup = LinearLayout(this).apply {
@@ -209,10 +247,11 @@ class CameraStreamActivity : Activity(), SurfaceHolder.Callback {
 
     private fun addPtzHint() {
         if (ptzHint != null) return
-        val hint = TextView(this).apply {
+        val hint = OutlinedText(this).apply {
             text = getString(R.string.cam_ptz_hint)
             setTextColor(0xFFB8BCC6.toInt())
             textSize = 11f
+            gravity = Gravity.END
             setPadding(0, dp(2), 0, 0)
         }
         ptzHint = hint
@@ -237,11 +276,9 @@ class CameraStreamActivity : Activity(), SurfaceHolder.Callback {
 
     private fun buildBackButton() {
         // Bottom-left, next to the other controls; the top-left belongs to the camera timestamp.
-        backButton = PillButton("←", compact = true).apply {
-            contentDescription = getString(R.string.cam_back)
-            setOnClickListener { finish() }
-        }
-        root.addView(backButton, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.START).apply {
+        // A grid icon rather than an arrow: it says where it goes, and Back still works.
+        backButton = GridButton(this)
+        root.addView(backButton, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.BOTTOM or Gravity.START).apply {
             setMargins(dp(24), 0, 0, dp(24))
         })
     }
@@ -279,20 +316,33 @@ class CameraStreamActivity : Activity(), SurfaceHolder.Callback {
         val camera = CameraAlertConfig.cameras(this).firstOrNull { it.did == intent.getStringExtra("did") } ?: return
         val auth = MiHomeAuthStore.load(this) ?: return
         stream?.stop()
+        val option = if (quality == "auto") {
+            CameraModels.autoQuality(camera.model, decodeSoftware)
+        } else {
+            CameraModels.qualityOption(camera.model, quality)
+                ?: CameraModels.autoQuality(camera.model, decodeSoftware)
+        }
+        actualQualityLabel = 0
+        updateButtons()
         stream = LiveStream(
             camera = camera,
             auth = auth,
-            quality = quality,
+            quality = option.request,
             onState = { state -> runOnUiThread { render(state) } },
             onVideoSize = { w, h ->
                 lastSize = "$w×$h"
-                runOnUiThread { if (streaming) status.text = getString(R.string.cam_live) + " · $lastSize" }
+                actualQualityLabel = CameraModels.qualityLabelRes(w, h)
+                runOnUiThread {
+                    if (streaming) status.text = getString(R.string.cam_live) + " · $lastSize"
+                    updateButtons()
+                }
             },
             onAudioUnsupported = {
                 listening = false
                 CameraAlertPrefs.setSound(this, false)
                 runOnUiThread { updateButtons() }
             },
+            preferSoftwareDecoder = decodeSoftware,
             maxAttempts = if (CameraModels.battery(camera.model)) 1 else Int.MAX_VALUE,
         ).also { live ->
             live.setSurface(surface?.holder?.surface)
@@ -343,28 +393,113 @@ class CameraStreamActivity : Activity(), SurfaceHolder.Callback {
         scheduleHide()
     }
 
-    private fun cycleQuality() {
-        quality = when (quality) {
-            "auto" -> "hd"
-            "hd" -> "sd"
-            else -> "auto"
+    private fun selectionLabelRes(): Int {
+        if (quality != "auto") {
+            val option = CameraModels.qualityOption(cameraModel, quality)
+            if (option != null) return CameraModels.qualityLabelRes(option.width, option.height)
         }
-        CameraAlertPrefs.setQuality(this, quality)
+        return R.string.cam_quality_auto
+    }
+
+    private fun updateButtons() {
+        soundButton.setImageResource(if (listening) R.drawable.ic_cam_sound_on else R.drawable.ic_cam_sound_off)
+        soundButton.contentDescription = getString(if (listening) R.string.cam_sound_on else R.string.cam_sound_off)
+        val label = actualQualityLabel.takeIf { it != 0 } ?: selectionLabelRes()
+        qualityButton.text = getString(label)
+    }
+
+    /** The quality list opens upwards above its button; Back closes it without leaving the player. */
+    private fun buildQualityMenu() {
+        qualityMenu = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = pill(0xF214161C.toInt(), 16).apply { setStroke(dp(1), 0x4DFFFFFF.toInt()) }
+            setPadding(dp(6), dp(6), dp(6), dp(6))
+            visibility = View.GONE
+        }
+        root.addView(qualityMenu, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START))
+    }
+
+    private fun openQualityMenu() {
+        val menu = qualityMenu ?: return
+        if (qualityMenuOpen) {
+            closeQualityMenu()
+            return
+        }
+        menu.removeAllViews()
+        val entries = mutableListOf("auto" to getString(R.string.cam_quality_auto))
+        CameraModels.qualityOptions(cameraModel).forEach { option ->
+            val label = getString(CameraModels.qualityLabelRes(option.width, option.height))
+            entries += option.id to "$label  ${option.width}×${option.height}"
+        }
+        var selectedRow: TextView? = null
+        entries.forEach { (id, label) ->
+            val selected = id == quality
+            val row = TextView(this).apply {
+                text = (if (selected) "✓ " else "  ") + label
+                textSize = 16f
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(16), dp(11), dp(22), dp(11))
+                isFocusable = true
+                isFocusableInTouchMode = true
+                background = StateListDrawable().apply {
+                    addState(intArrayOf(android.R.attr.state_focused), pill(Color.WHITE, 12))
+                    addState(intArrayOf(), GradientDrawable().apply { setColor(Color.TRANSPARENT); cornerRadius = dp(12).toFloat() })
+                }
+                setOnFocusChangeListener { v, focused -> (v as TextView).setTextColor(if (focused) Color.BLACK else Color.WHITE) }
+                setOnClickListener { chooseQuality(id) }
+            }
+            menu.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            if (selected) selectedRow = row
+        }
+        menu.visibility = View.VISIBLE
+        qualityMenuOpen = true
+        main.removeCallbacks(hide)
+        menu.measure(
+            View.MeasureSpec.makeMeasureSpec((root.width - dp(32)).coerceAtLeast(0), View.MeasureSpec.AT_MOST),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+        )
+        val buttonLoc = IntArray(2)
+        val rootLoc = IntArray(2)
+        qualityButton.getLocationInWindow(buttonLoc)
+        root.getLocationInWindow(rootLoc)
+        val menuWidth = menu.measuredWidth
+        val menuHeight = menu.measuredHeight
+        val lp = menu.layoutParams as FrameLayout.LayoutParams
+        lp.width = menuWidth
+        lp.height = menuHeight
+        lp.leftMargin = (buttonLoc[0] - rootLoc[0] + (qualityButton.width - menuWidth) / 2)
+            .coerceIn(dp(12), (root.width - menuWidth - dp(12)).coerceAtLeast(dp(12)))
+        lp.topMargin = (buttonLoc[1] - rootLoc[1] - menuHeight - dp(10)).coerceAtLeast(dp(12))
+        menu.layoutParams = lp
+        menu.requestLayout()
+        val target = selectedRow ?: menu.getChildAt(0)
+        target?.requestFocus()
+        root.post { runCatching { target?.requestFocus() } }
+    }
+
+    private fun closeQualityMenu(focusButton: Boolean = true) {
+        if (!qualityMenuOpen) return
+        qualityMenuOpen = false
+        qualityMenu?.visibility = View.GONE
+        if (focusButton && controlsVisible) {
+            qualityButton.requestFocus()
+            scheduleHide()
+        }
+    }
+
+    private fun chooseQuality(id: String) {
+        closeQualityMenu()
+        if (quality == id) return
+        quality = id
+        CameraAlertPrefs.setQuality(this, id)
+        actualQualityLabel = 0
         updateButtons()
         if (fake) return
         val old = stream
         stream = null
         thread(name = "camera-quality", isDaemon = true) { old?.stop() }
         createStream()
-    }
-
-    private fun updateButtons() {
-        soundButton.text = getString(if (listening) R.string.cam_sound_on else R.string.cam_sound_off)
-        qualityButton.text = when (quality) {
-            "hd" -> getString(R.string.cam_quality_hd)
-            "sd" -> getString(R.string.cam_quality_sd)
-            else -> getString(R.string.cam_quality_auto)
-        }
     }
 
     private fun retry() {
@@ -393,24 +528,55 @@ class CameraStreamActivity : Activity(), SurfaceHolder.Callback {
 
     private fun hideControls() {
         if (!controlsVisible) return
+        main.removeCallbacks(hide)
+        closeQualityMenu(focusButton = false)
         controlsVisible = false
         topBar.animate().alpha(0f).setDuration(120).withEndAction { if (!controlsVisible) topBar.visibility = View.INVISIBLE }.start()
         bottomBar.animate().alpha(0f).setDuration(120).withEndAction { if (!controlsVisible) bottomBar.visibility = View.INVISIBLE }.start()
         backButton.animate().alpha(0f).setDuration(120).withEndAction { if (!controlsVisible) backButton.visibility = View.INVISIBLE }.start()
-        root.requestFocus()
+        root.clearFocus()
     }
 
     private fun scheduleHide() {
         main.removeCallbacks(hide)
-        if (streaming && errorCard.visibility != View.VISIBLE) main.postDelayed(hide, 5000)
+        if (streaming && controlsVisible && !qualityMenuOpen && errorCard.visibility != View.VISIBLE) {
+            main.postDelayed(hide, 5000)
+        }
+    }
+
+    private fun exitToDesktop() {
+        main.removeCallbacks(hide)
+        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { startActivity(home) }
+        finish()
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN) {
             if (event.keyCode == KeyEvent.KEYCODE_BACK) {
-                // Leave the player: from the grid this reveals the grid; from an alert popup the
-                // player was started in its own task, so this returns to the app that was underneath.
-                finish()
+                // Back hides the controls first; with nothing on screen it leaves for the desktop.
+                when {
+                    qualityMenuOpen -> closeQualityMenu()
+                    controlsVisible -> hideControls()
+                    else -> exitToDesktop()
+                }
+                return true
+            }
+            if (qualityMenuOpen) {
+                // Keep the quality list modal: arrows move inside it and left/right do nothing, so
+                // focus cannot slip onto the controls underneath and toggle something by accident.
+                val rows = qualityMenu?.let { menu -> (0 until menu.childCount).map { menu.getChildAt(it) } }.orEmpty()
+                val at = rows.indexOf(currentFocus)
+                when (event.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_UP -> rows.getOrNull((at - 1).coerceAtLeast(0))?.requestFocus()
+                    KeyEvent.KEYCODE_DPAD_DOWN -> rows.getOrNull((if (at < 0) 0 else at + 1).coerceAtMost(rows.lastIndex))?.requestFocus()
+                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                        (rows.getOrNull(at) ?: rows.firstOrNull())?.performClick()
+                        if (at < 0) rows.firstOrNull()?.requestFocus()
+                    }
+                    KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {}
+                    else -> return super.dispatchKeyEvent(event)
+                }
                 return true
             }
             if (!controlsVisible) {
@@ -425,7 +591,7 @@ class CameraStreamActivity : Activity(), SurfaceHolder.Callback {
                     KeyEvent.KEYCODE_DPAD_UP -> if (motorised) { stream?.step("up"); return true }
                     KeyEvent.KEYCODE_DPAD_DOWN -> if (motorised) { stream?.step("down"); return true }
                 }
-            } else {
+            } else if (!qualityMenuOpen) {
                 scheduleHide()
             }
         }
@@ -453,18 +619,37 @@ class CameraStreamActivity : Activity(), SurfaceHolder.Callback {
     override fun onResume() {
         super.onResume()
         hideSystemBars()
-        root.requestFocus()
+        if (controlsVisible) backButton.post { runCatching { backButton.requestFocus() } } else root.clearFocus()
         if (!fake && stream == null && surface?.holder?.surface?.isValid == true) createStream()
     }
 
     override fun onDestroy() {
         main.removeCallbacks(hide)
+        closeQualityMenu(focusButton = false)
         stream?.stop()
         stream = null
         super.onDestroy()
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+
+    /** White text with a black outline, readable over any camera picture without a back plate. */
+    private inner class OutlinedText(context: android.content.Context) : TextView(context) {
+        private val outline = 1.6f * resources.displayMetrics.density
+
+        override fun onDraw(canvas: Canvas) {
+            val p = paint
+            val color = currentTextColor
+            p.style = Paint.Style.STROKE
+            p.strokeJoin = Paint.Join.ROUND
+            p.strokeWidth = outline
+            p.color = Color.BLACK
+            super.onDraw(canvas)
+            p.style = Paint.Style.FILL
+            p.color = color
+            super.onDraw(canvas)
+        }
+    }
 
     private fun pill(color: Int, radius: Int): GradientDrawable = GradientDrawable().apply {
         setColor(color)
@@ -481,13 +666,48 @@ class CameraStreamActivity : Activity(), SurfaceHolder.Callback {
         setPadding(dp(if (compact) 14 else 20), dp(9), dp(if (compact) 14 else 20), dp(9))
         background = StateListDrawable().apply {
             addState(intArrayOf(android.R.attr.state_focused), pill(Color.WHITE, 22).apply { setStroke(dp(1), Color.WHITE) })
-            addState(intArrayOf(), pill(0xB3000000.toInt(), 22).apply { setStroke(dp(1), 0x4DFFFFFF.toInt()) })
+            addState(intArrayOf(), pill(0x99000000.toInt(), 22).apply { setStroke(dp(1), 0x4DFFFFFF.toInt()) })
         }
         setOnFocusChangeListener { view, focused -> (view as TextView).setTextColor(if (focused) Color.BLACK else Color.WHITE) }
         val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             marginStart = dp(8); marginEnd = dp(8)
         }
         layoutParams = lp
+    }
+
+
+    /** The four-square shortcut back to the camera wall, with a semi-transparent pill. */
+    private inner class GridButton(context: android.content.Context) : FrameLayout(context) {
+        private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+
+        init {
+            isFocusable = true
+            isFocusableInTouchMode = true
+            setWillNotDraw(false)
+            contentDescription = getString(R.string.cam_grid)
+            background = StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_focused), pill(Color.WHITE, 22))
+                addState(intArrayOf(), pill(0x99000000.toInt(), 22).apply { setStroke(dp(1), 0x4DFFFFFF.toInt()) })
+            }
+            setOnClickListener { finish() }
+            setOnFocusChangeListener { view, focused -> (view as GridButton).invalidate() }
+        }
+
+        override fun onDraw(canvas: android.graphics.Canvas) {
+            super.onDraw(canvas)
+            ink.color = if (isFocused) Color.BLACK else Color.WHITE
+            // Small enough to read as an icon beside the pills, not as four tiles of its own.
+            val s = dp(18).toFloat()
+            val gap = dp(3).toFloat()
+            val cell = (s - gap) / 2f
+            val left = (width - s) / 2f
+            val top = (height - s) / 2f
+            val r = cell * 0.28f
+            canvas.drawRoundRect(left, top, left + cell, top + cell, r, r, ink)
+            canvas.drawRoundRect(left + cell + gap, top, left + s, top + cell, r, r, ink)
+            canvas.drawRoundRect(left, top + cell + gap, left + cell, top + s, r, r, ink)
+            canvas.drawRoundRect(left + cell + gap, top + cell + gap, left + s, top + s, r, r, ink)
+        }
     }
 
     private companion object {

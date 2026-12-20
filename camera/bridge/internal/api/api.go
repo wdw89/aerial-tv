@@ -21,6 +21,11 @@ var (
 	registry    = cloud.NewRegistry()
 	dualStreams = stream.NewSharedPool()
 
+	// The address a camera answered on most recently in this process, so a
+	// camera whose saved DHCP lease is stale only pays the search once.
+	hostMu    sync.Mutex
+	hostCache = map[string]string{}
+
 	// The login conversation spans several calls, but the region is only known
 	// at the start, so it is parked here until the account can be completed.
 	pendingMu     sync.Mutex
@@ -392,7 +397,11 @@ func OpenStream(request []byte) (*stream.Session, []byte) {
 	// camera the cloud had no address for at the time it is 0.0.0.0 forever
 	// after. Those are located on the network instead.
 	host := req.IP
-	if !hasAddress(host) {
+	if cached := cachedHost(req.Did); cached != "" {
+		host = cached
+	}
+	savedHost := hasAddress(host)
+	if !savedHost {
 		host, err = locateOnLAN(acc, req.Did)
 		if err != nil {
 			return nil, errResponse(err)
@@ -415,9 +424,8 @@ func OpenStream(request []byte) (*stream.Session, []byte) {
 	}
 
 	dual := isDualLensModel(req.Model)
-	sharedKey := ""
 	if dual {
-		sharedKey = strings.Join(
+		sharedKey := strings.Join(
 			[]string{req.UserID, req.Did, host, req.Transport, req.Model}, "\x00")
 		if s, found, attachErr := dualStreams.Attach(sharedKey, cfg); found {
 			if attachErr != nil {
@@ -442,17 +450,91 @@ func OpenStream(request []byte) (*stream.Session, []byte) {
 	cfg.ClientPrivate = sess.ClientPrivate
 	cfg.Sign = sess.Sign
 
-	var s *stream.Session
-	if dual {
-		s, err = dualStreams.Open(sharedKey, cfg)
-	} else {
-		s, err = stream.Open(cfg)
-	}
-	if err != nil {
-		return nil, errString("bridge: vendor %s: %s", sess.Vendor, err)
+	openAt := func(host string, timeout time.Duration) (*stream.Session, error) {
+		try := cfg
+		try.Host = host
+		try.Timeout = timeout
+		if dual {
+			sharedKey := strings.Join(
+				[]string{req.UserID, req.Did, host, req.Transport, req.Model}, "\x00")
+			if s, found, attachErr := dualStreams.Attach(sharedKey, try); found {
+				if attachErr != nil {
+					return nil, fmt.Errorf("bridge: shared dual-lens stream: %s", attachErr)
+				}
+				return s, nil
+			}
+			return dualStreams.Open(sharedKey, try)
+		}
+		return stream.Open(try)
 	}
 
-	return s, streamOpenResponse(s, sess.Vendor, host, dual)
+	// A saved address goes stale when DHCP moves the camera. Give it a short try
+	// so the common live case is fast, then fall back to the cloud's current
+	// address and, if that is stale too, to every camera that answers on the LAN.
+	firstTimeout := time.Duration(0)
+	if savedHost {
+		firstTimeout = 4 * time.Second
+	}
+	s, err := openAt(host, firstTimeout)
+	if err == nil {
+		rememberHost(req.Did, host)
+		return s, streamOpenResponse(s, sess.Vendor, host, dual)
+	}
+	firstErr := err
+	tried := map[string]bool{host: true}
+
+	if fresh, ferr := freshDeviceHost(acc, req.Did, host); ferr == nil && !tried[fresh] {
+		tried[fresh] = true
+		if s2, err2 := openAt(fresh, 8*time.Second); err2 == nil {
+			rememberHost(req.Did, fresh)
+			return s2, streamOpenResponse(s2, sess.Vendor, fresh, dual)
+		}
+	}
+
+	for _, ip := range lan.Responders(3 * time.Second) {
+		cand := ip.String()
+		if tried[cand] {
+			continue
+		}
+		tried[cand] = true
+		if s2, err2 := openAt(cand, 4*time.Second); err2 == nil {
+			rememberHost(req.Did, cand)
+			return s2, streamOpenResponse(s2, sess.Vendor, cand, dual)
+		}
+	}
+
+	return nil, errString("bridge: vendor %s: %s", sess.Vendor, firstErr)
+}
+
+func cachedHost(did string) string {
+	hostMu.Lock()
+	defer hostMu.Unlock()
+	return hostCache[did]
+}
+
+func rememberHost(did, host string) {
+	hostMu.Lock()
+	hostCache[did] = host
+	hostMu.Unlock()
+}
+
+// freshDeviceHost asks the cloud where the camera is now; stale addresses are
+// common after a router hands out a new lease.
+func freshDeviceHost(acc *cloud.Account, did, current string) (string, error) {
+	devices, err := acc.Devices()
+	if err != nil {
+		return "", err
+	}
+	for _, d := range devices {
+		if d.Did != did {
+			continue
+		}
+		if hasAddress(d.IP) && d.IP != current {
+			return d.IP, nil
+		}
+		return "", fmt.Errorf("bridge: cloud still reports %s", d.IP)
+	}
+	return "", fmt.Errorf("bridge: the cloud no longer lists this camera")
 }
 
 func streamOpenResponse(s *stream.Session, vendor, host string, shared bool) []byte {
@@ -553,15 +635,15 @@ func (l *lensList) UnmarshalJSON(data []byte) error {
 // HandleStreamCommand runs an in-band command against a live session.
 func HandleStreamCommand(s *stream.Session, request []byte) []byte {
 	var req struct {
-		Method    string `json:"method"`
-		Direction string `json:"direction"`
-		Body      string `json:"body"`
-		Cmd       uint32 `json:"cmd"`
-		Channel   byte   `json:"channel"`
-		Encrypt   *bool  `json:"encrypt"`
-		Envelope  *bool  `json:"envelope"`
-		Start     int64  `json:"start"`
-		End       int64  `json:"end"`
+		Method    string   `json:"method"`
+		Direction string   `json:"direction"`
+		Body      string   `json:"body"`
+		Cmd       uint32   `json:"cmd"`
+		Channel   byte     `json:"channel"`
+		Encrypt   *bool    `json:"encrypt"`
+		Envelope  *bool    `json:"envelope"`
+		Start     int64    `json:"start"`
+		End       int64    `json:"end"`
 		Lenses    lensList `json:"lenses"`
 	}
 	if err := json.Unmarshal(request, &req); err != nil {

@@ -32,4 +32,31 @@ class CameraEventCatalogTest {
         assertNull(catalog.kind("chuangmi.camera.81ac1", 9, 7))
         assertNull(catalog.kind("chuangmi.camera.unknown", 8, 7))
     }
+
+    @Test fun kindsForModelListsOnlyItsEvents() {
+        assertEquals(
+            listOf(
+                CameraEventKind.BabyCry, CameraEventKind.Motion, CameraEventKind.Person,
+                CameraEventKind.LoudSound, CameraEventKind.Pet,
+            ),
+            catalog.kindsFor("chuangmi.camera.81ac1"),
+        )
+        assertEquals(listOf(CameraEventKind.BabyCry), catalog.kindsFor("chuangmi.camera.081ae2"))
+        assertNull(catalog.kindsFor("xiaomi.camera.unknown"))
+    }
+
+    @Test fun doorbellEvents() {
+        val model = "madv.cateye.mi3iot"
+        assertEquals(CameraEventKind.Tamper, catalog.kind(model, 2, 1))
+        assertEquals(CameraEventKind.Doorbell, catalog.kind(model, 2, 2))
+        assertEquals(CameraEventKind.SomeoneAtDoor, catalog.kind(model, 2, 3))
+        assertEquals(CameraEventKind.SomeonePassedBy, catalog.kind(model, 2, 4))
+        assertEquals(
+            listOf(
+                CameraEventKind.Doorbell, CameraEventKind.SomeoneAtDoor,
+                CameraEventKind.SomeonePassedBy, CameraEventKind.Tamper,
+            ),
+            catalog.kindsFor(model),
+        )
+    }
 }

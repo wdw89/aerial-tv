@@ -24,7 +24,13 @@ import (
 )
 
 func Dial(host, transport string) (*Conn, error) {
-	conn, err := handshake(host, transport)
+	return DialTimeout(host, transport, HandshakeTimeout)
+}
+
+// DialTimeout is Dial with a different bound on the LAN search and punch
+// exchange; zero keeps the default HandshakeTimeout.
+func DialTimeout(host, transport string, timeout time.Duration) (*Conn, error) {
+	conn, err := handshake(host, transport, timeout)
 	if err != nil {
 		return nil, err
 	}
@@ -192,13 +198,16 @@ const (
 // this is deliberately longer than the round trip needs.
 var HandshakeTimeout = 15 * time.Second
 
-func handshake(host, transport string) (net.Conn, error) {
+func handshake(host, transport string, timeout time.Duration) (net.Conn, error) {
 	conn, err := newUDPConn(host, 32108)
 	if err != nil {
 		return nil, err
 	}
 
-	_ = conn.SetDeadline(time.Now().Add(HandshakeTimeout))
+	if timeout <= 0 {
+		timeout = HandshakeTimeout
+	}
+	_ = conn.SetDeadline(time.Now().Add(timeout))
 
 	// Some models (the CW400 family among them) ignore a LAN search addressed
 	// to them directly and only answer the subnet broadcast, so ask both ways.

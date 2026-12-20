@@ -57,4 +57,20 @@ class AlertPolicyTest {
         assertEquals(1, policy.suppressed("screen_off"))
         assertEquals(2L, policy.suppressedTotal)
     }
+
+    @Test fun perCameraKindsOverrideGlobalSet() {
+        val other = camera.copy(did = "did-2")
+        val perCamera = AlertPolicySettings(
+            enabledKinds = setOf(CameraEventKind.BabyCry, CameraEventKind.Person),
+            enabledKindsByCamera = mapOf("did-1" to setOf(CameraEventKind.Person)),
+        )
+        val p = AlertPolicy { clock }
+        assertTrue(p.decide(camera, event(CameraEventKind.Person), perCamera, true, false) is AlertDecision.Show)
+        assertEquals(
+            AlertDecision.Suppress("kind_off"),
+            p.decide(camera, event(CameraEventKind.BabyCry), perCamera, true, false),
+        )
+        val otherEvent = CameraEvent("did-2", 8, 7, "[]", clock, CameraEventKind.BabyCry)
+        assertTrue(p.decide(other, otherEvent, perCamera, true, false) is AlertDecision.Show)
+    }
 }

@@ -61,6 +61,9 @@ type Config struct {
 	ClientPublic  string
 	ClientPrivate string
 	Sign          string
+	// Timeout bounds the handshake and auth reply separately; zero uses the
+	// transport default.
+	Timeout time.Duration
 }
 
 // Stats is a snapshot of session health, surfaced for the UI's per-tile status.
@@ -166,6 +169,7 @@ func Open(cfg Config) (*Session, error) {
 		ClientPublic:  cfg.ClientPublic,
 		ClientPrivate: cfg.ClientPrivate,
 		Sign:          cfg.Sign,
+		Timeout:       cfg.Timeout,
 	})
 	if err != nil {
 		return nil, err

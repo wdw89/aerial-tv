@@ -2,6 +2,77 @@
 
 写给接手 Aerial 的人或 AI。先读这份，再读 [ARCHITECTURE.md](ARCHITECTURE.md) 和 [devices/](devices/)。
 
+## 未发布：门铃 3 提醒类型（2026-12-20）
+
+- 小米智能门铃 3 在提醒 tab 里没有事件 chip 的原因：不是门铃离线。事件表按型号从 `camera_events.json` / MIoT 规格（`home.miot-spec.com/api/spec/<model>`，公开、不查设备在线状态）来；门铃 3（`madv.cateye.mi3iot`）的事件 type 是 `doorbell-ring` / `someone-at-the-door` / `someone-passed-by` / `doorbell-forcibly-removed`，原来 `CameraEventCatalog.kindOfType` 只认摄像头的 `someone-appeared`/`object-motion` 等，解析出空事件表并写进自动缓存；`refresh` 又因为"已有该型号"不再重拉，UI 就一个选项都没有。
+- 修复：`CameraEventKind` 新增 `Doorbell`（门铃响了）、`SomeoneAtDoor`（有人停留）、`SomeonePassedBy`（有人经过）、`Tamper`（门铃被强拆），`kindOfType` 映射这四种 event type，`camera_events.json` 内置 `madv.cateye.mi3iot`（以及 `miowl3` / `mowl3g` 海外版）四个 `siid=2 eiid=1..4` 的事件；`refresh` 把"有型号但事件表为空"也当作缺失重新拉取；弹窗事件标题映射补上这四种。`CameraEventCatalogTest` 加了门铃事件测试。单测、`compileStandardCameraReleaseKotlin`、`assembleStandardCameraRelease` 通过，release + `31.dm` 已装到电视（`speed-profile`）。事件到达仍需门铃在事件发生时能联网上报到小米云端 MQTT；电池门铃本地 PIR/按键唤醒后联网上报即可，完全离线时 Aerial 收不到事件。
+- 真机界面未目视走查（装包时未动电视）；打开个性化门铃 tab 应能看到四个选项，默认全不勾（旧全局事件集合不包含门铃类型），勾选任一即启用该门铃提醒。
+
+## 未发布：摄像头提醒按相机分 tab（2026-12-20）
+
+- 个性化「小米摄像头提醒」重排：登录状态组下面先是「显示提醒」开关；打开后是一张按相机分「tab」的卡片：上面一排相机名 tab（当前选中的相机 tab 高亮），下面多选 chip 只列出**这台相机型号实际支持的事件**（`CameraEventCatalog.kindsFor(model)`，未知型号退回 5 种；C700 5 种，4C 3.5K 无宝宝哭声只显示 4 种）；再下面单独一张卡片是统一设置（显示时长、大小、位置、摄像头声音、冷却时间）。原「提醒的摄像头」多选卡片和全局事件开关行删掉。
+- 事件开关改为**按相机**存：`CameraAlertPrefs.kindsByCamera`（偏好 `camera_kinds`，did → 事件集合），未单独设置过的相机沿用原来的全局 `kinds`；`AlertPolicySettings.enabledKindsByCamera` 让 `AlertPolicy` 按相机 did 取事件集合（`AlertPolicyTest` 加了覆盖测试，`CameraEventCatalogTest` 加了 kindsFor 测试）。在 TV 里把某台相机事件全取消会同时把 `CameraDevice.alerts` 设为 false，重新勾选任一事件会设回 true；手机页每台相机的开关仍通过 `alerts` 生效。`CameraAlertStatus` 的 policy JSON 增加 `kindsByCamera`；手机页全局 `kinds` 仍写 `enabledKinds`（作为未单独设置相机的默认）。
+- 下划线 tab 样式（2026-12-20，户主反馈胶囊 tab 不像 tab）：相机名横排无背景，选中项白字 + 底部 3dp 白色圆头指示条，整排下方一条 1dp 分隔线；焦点仍是近白胶囊，焦点移到事件 chip 后选中指示条和亮字仍保留。事件 chip 与 tab 间留 14dp。首次实现时指示条用 `fillMaxWidth()` 被量成整卡宽度，导致每个 tab 独占一行竖排；改为在 tab 自身 `drawBehind` 按自身宽度画 3dp 指示条，三个 tab 恢复横排。重新编译 release 装到索尼 VH21（`speed-profile`），单测通过；真机目视效果待确认。
+- 验证：`compileStandardCameraReleaseKotlin`、`testStandardDebugUnitTest`、`assembleStandardCameraRelease` 通过，release + `31.dm` 已装到索尼 VH21（`speed-profile`）。**没在电视上目视走查**：装包时电视正在播影视仓，没动遥控器；新 tab 布局、4C 型号事件过滤和按相机开/关持久化待真机确认。
+
+## 未发布：摄像头通知弹窗 Apple TV 风格（2026-12-20）
+
+- `CameraPopupImpl` 重做：参考 Apple TV 摄像头通知，卡片变紧凑（默认 320 dp / 640×360 px 画面，小 240 dp / 480×270，大 400 dp / 800×450，16:9；比原来默认 848×480 + 82 dp 暗色面板小一半）；圆角 16 dp 卡片，画面下 52 dp 浅色半透明信息条（灰蓝圆形摄像头图标、加粗深色标题「摄像头名 · 事件」、小字 `cam_popup_hint`），画面右下橙色 `LIVE` 徽标（`cam_popup_live` 五语），连接中/失败状态黑底半透明 pill 居中显示在画面里。位置偏好 `corner` 和时长/大小偏好保留；右上/右下/左上/左下边距 28/36/28 dp。
+- 视频控件由 `SurfaceView` 换成 `TextureView` + `clipToOutline`（圆角卡片内合成）；弹窗仍然固定 SD、`preferSoftwareDecoder = true`，不占硬解。覆盖层窗口 flags 加 `FLAG_HARDWARE_ACCELERATED`（TextureView 需要硬件加速窗口，避免 overlay 窗口不加速时画面空白）。
+- 弹窗下方信息条改 Aerial 暗色液态玻璃兜底（2026-12-20 最终）：先试过 0.5 s 抓相机帧做模糊，延迟明显且糊错了源（Apple TV 糊的是背后的电视画面），已删掉。查电视：`adb shell wm disable-blur` 直接返回 `Blur supported on device: false / Blur enabled: false`；Android 12 跨窗口模糊（`FLAG_BLUR_BEHIND` / `setBackgroundBlurRadius`）要求 OEM 构建带 `ro.surface_flinger.supports_background_blur=1`，这台机器没有该属性、`dumpsys window` 的 `mBlurEnabled=false`，且是 `user` 版（`ro.debuggable=0`、`ro.secure=1`、无 su），改不了只读启动属性；所以系统原生实时模糊在这台电视上不可用。不 root 的另一条路是 MediaProjection 低分辨率录屏抓背后画面（需一次录屏授权弹窗、前台服务 mediaProjection 类型、弹窗期间常驻 VirtualDisplay，DRM 视频抓出来是黑的），和户主确认后决定不做抓屏。最终 footer 按户主意见就是半透明暗色背景：`0xC0202022`（75% 不透明，25% 透出底层画面）+ 底部 16 dp 圆角，去掉了高光和玻璃边（加了反而不像玻璃）；白字标题、半透明白提示、半透明圆图标不变，窗口根背景透明。无抓帧、无模糊、无延迟。
+- 验证：`:app:testStandardDebugUnitTest`、`:app:assembleStandardCameraRelease` 通过，release + `31.dm` 已装到索尼 VH21（`speed-profile`）。真实 C700 事件触发后户主确认弹窗实际显示正常（圆角、LIVE 徽标、信息条和大小没问题）；`TextureView` 在 overlay 窗口工作正常。
+
+## 未发布：摄像头清晰度/解码/网格交互一轮（2026-12-20）
+
+- 全屏清晰度改为按型号分辨率的档位表（`CameraModels.qualityOptions`）：C700 为 SD 848×480 / HD 1920×1080 / 4K 3840×2160（profile 0）；4C 3.5K（`xiaomi.camera.c302`）为 SD / 3.5K 3200×1800（MIoT `resolution-types` 只有 848×480 和 3200×1800，没有 1080p，所以旧 hd→profile 2 会到 3.5K）；4C C302 海外 2304×1296；2K 家族 2560×1440；其余 SD/HD。偏好默认 **Auto**（旧存的 hd/sd 迁移一次重置为 auto）：Auto 在软解时选 ≤1080p 最清晰档（C700→1080p；4C→480p），硬解时选最大档（C700→4K；4C→3.5K）。按钮文字按实际解出的分辨率显示 SD / HD / 2.5K / 3.5K / 4K；点击向上弹档位列表（自动 + 各档位及分辨率），列表内上下/OK/Back 模态操作，Back 先关列表。`VideoDecoder` 实际解码器和 fps 日志保留。
+- 个性化摄像头设置：新增「全屏解码」「网格解码」软解/硬解，默认软解，提示说明软解不占电视硬解和唯一主输出通道、硬解可能与后台视频抢解码器；弹窗始终软解（`CameraPopupImpl` 写死 `preferSoftwareDecoder = true`）。
+- 全屏界面：右上角去掉黑底，名称/实时状态/云台提示改为白字黑描边；声音开关改成静音/扬声器图标按钮；左下角 grid 图标缩小。Back 键行为改为：清晰度列表开→关列表；控件显示→隐藏 UI；无 UI→回桌面（Home intent + finish，不再回网格）。左下角 grid 按钮仍回网格（`finish()`）。
+- 网格：每张卡片右上角加三点图标（触摸点击；遥控器按菜单键或长按 OK 也打开），弹出「移动」「隐藏摄像头」菜单。移动参考主页图标：方向键换位，OK/Back 结束，顺序存 `grid_order`，网格用自定义 `CameraGrid` 重排不销毁 TextureView；隐藏存 `hidden_cameras`，3 点菜单隐藏时 `recreate()` 刷新网格。个性化去掉「网格首台」；「提醒的摄像头」改为默认相机那种多选 chip（`CameraChipMultiChoice`）；底部新增「隐藏的摄像头」多选 chip 用于恢复显示；全隐藏时网格显示提示。手机页去掉网格首台下拉，画质下拉加 4K（uhd），policy JSON 加 `fullscreenSoftware`/`gridSoftware`。
+- 验证：`testStandardDebugUnitTest` 360 全过，`assembleStandardCameraRelease` 通过；索尼 BRAVIA VH21 用 `install-multiple -r` + `31.dm` 装 release（`speed-profile`）。真机看到：C700 Auto 软解→1920×1080、按钮「高清」；4C Auto 软解→848×480、按钮「标清」（不再卡 3200×1800）；列表显示 ✓自动/标清/高清/4K（C700）与 ✓自动/标清/3.5K（4C）；选标清/4K/自动切换生效并恢复自动；Back 关列表→隐藏 UI→回桌面；静音图标切换；右上描边文字、46dp 内缩小的 grid 图标；网格三点菜单、移动 C700 回第一格（顺序持久化）、隐藏/恢复的 chip 多选；个性化「全屏解码/网格解码」默认软解、网格多路开关显示正常。**没验证**：全屏/网格硬解实际播放（选了会占硬解/主通道，未点）、弹窗真实事件（仍未触发，只确认仍软解）、网格三点菜单的「隐藏摄像头」直接点击（与个性化隐藏走同一 `setCameraHidden`，只验证了个性化那条路径）、五种语言新文案全部布局（中英看过）、多路网格软解的长时间表现。
+
+## 未发布：摄像头全部改软解 + 内联，不占硬解（2026-12-19）
+
+- 起因（索尼 BRAVIA VH21，mt5895，日志确认）：MTK 的主输出通道 `OUTPUT_VIDEO_MAIN` 只有一路，4K 码流必须走它；FongMi / 影视仓播 4K 暂停在后台时也占着（暂停不释放），摄像头全屏要主通道 → `allocateRmVdp failed` → `configureCodec` 报错 → 系统把对方的解码器回收（`MediaCodec::reclaim`），对方的 ExoPlayer 报 `MediaCodecVideoDecoderException` 后重进播放。另外 HEVC 硬解只有 2 个实例（`/vendor/etc/media_codecs_4k.xml` 的 `concurrent-instances`），宝宝哭声弹窗那次因为影视仓 + 网格各占一个而拿不到硬解，MediaCodec 退到 `c2.android.hevc.decoder`，4K 软解在 4× Cortex-A73 上跑不动。网格预览是 SD 848×480，MTK 走 `OUTPUT_GRAPHIC`，所以一直没事。
+- 改法：三处都传 `preferSoftwareDecoder = true`（`CameraStreamActivity` / `CameraHomeActivity` 的卡片 / `CameraPopupImpl`），`VideoDecoder` 直接拿 `c2.android.*`，不再创建硬解实例；全屏播放器保留 `SurfaceView`（软解走 CCodec，不经过 MTK 的 OMX 插件、不要主通道；视频层由硬件合成器放到显示平面，不用窗口 GPU 每帧画一遍），画质只剩 hd/sd（原来的 auto 是 4K，软解跟不上，按 hd 处理）；弹窗固定 SD，画面区按 848×480 px 排（小 640×360 / 大 1280×720），顺带修掉原来画面区不是 16:9、视频横向拉伸约 24% 的问题；网格卡片尺寸封顶 848×480。网格原来「第一台硬解、失败后改软解」的逻辑删掉。
+- `VideoDecoder` 的日志改成按**实际拿到的解码器**打（原来按偏好打，软解也记成 hardware），并每秒打一条解码帧数。
+- 没动解码器的 `MediaFormat`（仍是 1920×1080 + max 3840×2160）：摄像头的 hd 实际尺寸没在日志里确认过，收紧上限有风险。
+- 真机验证（2026-12-19，索尼 BRAVIA VH21 `192.168.31.217`）：release `armeabi-v7a` 用 `install-multiple -r` 连同 `31.dm` 装上（`dexopt speed-profile (install-dm)`）；从 Home 摄像头胶囊进网格、点卡片进全屏。网格、全屏实际解码器都是 `c2.android.hevc.decoder software`（MTK 日志 `mOutputPath = 0`，无 `allocateRmVdp`、无 `MediaCodec::reclaim`，`com.huawei.himovceie` 仍在后台未受影响）。全屏 HD 1920×1080、SD 848×480，网格卡片 848×480、弹窗布局待真实哭声/人形事件触发验证。
+- 帧率实测：软解 1:1 跟得上（每秒 `received == 解码帧数`，`dropped 0`，输入时间戳间隔 100 ms）；画面帧率低是 C700 实时流本身在晚上只发 ~10–14 fps：22:29–22:36 全屏 HD 解码 13–14 fps、SD 12–13 fps，22:44 之后稳定 10 fps。Switch OLED（Android 15，XiaomiCam 1.36.0，HD，硬件 `OMX.Nvidia.h265.decode`）录屏 151 帧 / 15.09 s = 10.0 fps（电视同时看和电视停止后都一样），和电视软解收到的帧率一致，所以不是软解瓶颈。`VideoDecoder` 日志加了每秒 `fps, received, dropped, pts`，`LiveStream` 每 2 秒打一次桥接 `stats` 和 video/audio 帧计数便于对照。
+- 网格卡片圆角（2026-12-19 真机修复）：原来的 `corners` 补角色块叠层因 cell padding 再加 margin 双重内缩，暗楔错位画在视频里面且没盖住真正的角，看起来上方圆角、下方直角。改成高亮边框放 `foreground`（画在视频/底部渐变/标签之上，任何子 View 都盖不住），卡片 `clipToOutline` 14 dp、视频 `TextureView.clipToOutline` 11 dp。索尼 VH21 上聚焦和失焦时四个角都干净，保留圆角卡片与原间距（不再改直角/拼更紧）。Switch 上的 XiaomiCam 网格也是圆角（Compose `Modifier.clip` 包 `PlayerView` SurfaceView，Android 15），只作观感参照。
+
+## 未发布：默认相机全屏打开（2026-12-18）
+
+- 个性化 → 摄像头提醒新增「默认相机」选项（摄像头网格 / 各台摄像头），存在 `CameraAlertPrefs.fullscreenCamera`（`camera_alert_policy` 的 `fullscreen_camera`）；手机页状态和 `/api/camera/policy` 也带上 `fullscreenCamera`。
+- 选中一台后，打开小米摄像头（Home 右上角胶囊或内置磁贴）时 `CameraHomeActivity` 在首次 `onResume` 直接启动该台的 `CameraStreamActivity` 全屏；不先启动网格预览，Back 回网格后正常预览，再次从 Home 打开仍先全屏。选「摄像头网格」时保持原行为。设的摄像头不在当前列表里时忽略。
+- 验证：`testStandardDebugUnitTest` 360 个全过，`assembleStandardCameraRelease` / `assembleGuardCameraRelease` 和 `lintVital` 通过；Android TV 36 模拟器（`AerialTV36x64`，x86_64 debug standardCamera）写入 `fullscreen_camera=fake-4c` 后 `CameraHomeActivity --ez fake true` 直接停在全屏 `CameraStreamActivity`，Back 回到网格且预览启动，再用 `NEW_TASK|CLEAR_TOP` 从网格重开又先全屏。**没验证**：索尼 / 小米 / TCL 真机实流、个性化里新行和五种语言文案布局（模拟器只验证了偏好驱动的打开路径）。
+
+## 未发布：摄像头多路/桌面图标/滚动与二维码（2026-12-16）
+
+- 桌面右上角摄像头胶囊改回原来的摄像头图标（去掉四个方块 Glyph.Grid）和无底色样式（未聚焦完全透明，聚焦仍白底），全屏页左下角返回网格按钮仍是四方块 + 半透明底。
+- C700「连接不上」查清：不是多设备并发导致，而是保存的摄像头 IP 过期（配置里 `192.168.31.6`，相机已变 `192.168.31.7`）；桥接层 `OpenStream` 之前只要请求里 `ip` 非空就直接用它，握手 15 s 超时。现在 `camera/bridge` 改成：保存的地址 4 s 快速失败 → 查云端最新 `device.list` IP → 还不行就 LAN 广播 `lan.Responders` 收集应答者逐个用相机自身鉴权探测；进程内按 did 缓存解析出的地址；`miss`/`cs2` 支持单独超时；`LiveStream` 打开成功把新 host 写回 `CameraAlertConfig`。同时 `LiveStream` 加 10 s 首帧看门狗（开了流但不出帧会关掉重连）和打开/失败/解码失败日志，网格多路按 700ms 间隔逐台启动（避免同时打云和握手）。
+- 个性化右侧列表顶部加 8 dp 余量，避免第一张卡片/焦点放大被滚动容器裁掉；摄像头提醒的「登录状态」在已登录+已授权时也显示「显示二维码」按钮并成为该页第一个焦点，按上能回到顶部整行显示（不再只剩半截登录卡片）。
+- 壁纸「用手机添加」的 `PhoneQrDialog` 去掉整屏半透明黑色蒙层，只保留中间的玻璃二维码卡片，进场 180 ms 淡入 + 240 ms 缩放（0.94→1），退场 140 ms；不再有整屏突然变暗。
+- 验证（2026-12-16，索尼 BRAVIA VH21 `192.168.31.217`）：`install-multiple -r` + 31.dm 装了包含桥接层重编（`camera/build-bridge.sh`）的 standardCamera release，`dexopt speed-profile (install-dm)`。桌面摄像头图标为摄像头无底色；多路开启时 C700（硬件解码 `OMX.MTK.VIDEO.DECODER.HEVC`，848×480）和 4C（软件 848×480）同时出画面，日志显示 C700 用云端新地址 `192.168.31.7` 打开；测完已把电视「网格多路播放」恢复为关、退出个性化回到桌面。摄像头页登录状态行显示「已登录 · 已授权 / 显示二维码」并聚焦，滚到下方再一路按上，顶部整行和标题完整显示，「网格首台」标签和换行选项正常。模拟器（AerialTV36x64 x86_64 debug）验证 PhoneQrDialog 无黑蒙层、背景亮度不变；Go `go test ./internal/...` 全过；`testStandardDebugUnitTest` 360 个全过，standard/guard/standardCamera release 与 lintVital 通过。**注意**：`camera/bridge` 的 Go 改动需要重跑 `camera/build-bridge.sh` 更新 `app/libs/mxiangbridge.aar`（不在版本库），否则APK里的桥接层还是旧的；本机 AAR 已重建。
+- 还没验证：C700 的新地址写回本地配置后的下一次免等待（桥接层进程内缓存与云端刷新逻辑已生效）；FongMi 抢解码器修复仍未在真机复现确认（电视现在是照片壁纸）；其它语言新文案没看。
+
+## 未发布：个性化/摄像头页一轮（2026-12-14）
+
+- 个性化右侧设置页的标题改成固定不动，内容单独滚动；以前滚到下面再往上，标题回不来（第一行能聚焦，标题不能）。
+- 摄像头提醒统一改名「小米摄像头提醒」（页面、通知渠道、通知标题、摄像头页标题；五种语言）。摄像头列表移到页面顶部，逐台可勾选是否允许提醒，注明用途；「默认摄像头」改叫「网格首台」，说明它是排序/首焦点，不再自动全屏打开，避免打开页面时焦点丢失。
+- 个性化新增「网格多路播放」：开启后摄像头网格同时播放所有可用摄像头，标清；优先硬解，硬解不够时该路失败后自动改软解；关闭保持只播一路。摄像头页打开即有焦点；网格视频用 11 dp 圆角裁剪，和 14 dp 高亮对齐。
+- 全屏页改用四个方块的网格图标（初始焦点的返回按钮），Home 右上角摄像头胶囊仍用摄像头图标但底改半透明；全屏返回按钮点了回网格，返回键仍可用。全屏页初始焦点在网格按钮，不再落在不可操作的根视图。
+- 摄像头登录状态：`MiHomeAuthStore` / `MqttAuthStore` 变化时 bump `CameraAuthState.version`，相机设置页据此重读，手机页登录或从登录页回来都会更新；滚动不会丢。
+- 天气页加「设置城市」输入（系统输入法）和「自动定位」；输入调用现有 `Weather.choose`，找不到给出提示。
+- 关于 Aerial 里「尚未设为默认桌面」改成可点击，打开电视桌面选择（`homeSettingsIntent`，相机版也返回；没有时回退到 `RoleManager.ROLE_HOME`，再退到设置首页）。
+- 屏保设置：有系统屏保的电视显示「系统屏保 + 当前名称/未设置」，点击进系统设置；只有系统屏保是 Aerial 时才显示 Aerial 的内容选项，否则隐藏并提示先选 Aerial。没有系统屏保的电视仍显示 Aerial 自己的模式。`screensaver_components` 同时按 `:` 和 `,` 解析；模拟器等没有 Dream 页的机器回退到显示设置/设置首页，按钮不再消失。
+- 工具链包名：`tools/install.sh`、`report.sh`、`selftest.sh`、`restore.sh` 的默认 `PKG` 改为 `app.orchard.tv.wdw`（可用 `AERIAL_PKG` 覆盖），Lite 仍用 `app.orchard.tv.lite`（可用 `AERIAL_LITE_PKG` 覆盖）。**组件类名仍在 `app.orchard.tv`**（只改了 applicationId，没改 namespace）：脚本里 `$PKG/$CLS.MainActivity`、`$CLS.guard.*`、`$CLS.dream.AerialDream`、广播 `$CLS.CONFIG` 都用 `CLS`（可用 `AERIAL_CLASS_PKG` 覆盖），否则 `am start`、屏保组件、Home Guard、通知监听都会指向不存在的类。README/官网/`site/agent.md` 仍是上游包名，减少合并上游的冲突；本机安装用 tools。`install.sh` 的下载源改为本 fork 的 Release（`AERIAL_REPO` 可覆盖，镜像 ghfast.top），因此发布前不带 `BUILD=1` 的安装会取不到 APK。
+- 壁纸/摄像头视频与影视抢解码器：打开 App 前在 `MainActivity.launch`/`open` 调 `releaseFilmsForApp()`，通过 `HomeVideo`/`LiveFilm` 的 `releaseNow` 立即释放壁纸解码器并回到图片；相机 `LiveStream.stop()` 先释放 decoder 再等 worker；这是为解决回到桌面再进 FongMi 重新加载视频的问题，**还没有在电视上验证**。
+- 补：天气页两行说明（`wp_weather_guessed` / `wp_weather_chosen`）不再写「扫右边的二维码」，改成在下面设置城市（五语）；「自动定位」后那一行消失，焦点回到「设置城市」。摄像头默认项换成 `CameraDefaultChoice`（标签单独一行，选项用 `FlowRow` 换行），长摄像头名不会再挤掉「网格首台」并让选项溢到卡片外。debug 假数据网格点卡片也带 `fake` 给全屏页。
+- 验证（2026-12-15）：`testStandardDebugUnitTest` 360 个全过；standard / guard / standardCamera / Lite release 与 lintVital 均通过。
+  - 索尼 BRAVIA VH21（IP 变成 `192.168.31.217`，DHCP 后 .216 不可用；mDNS 还会列出另一台 Switch，用 adb 时务必 `-s`）用 `install-multiple -r` + APK 里 31.dm 装了 standardCamera release，`dexopt` 是 `speed-profile (install-dm)`。真机看到：Home 右上摄像头胶囊四方块 + 半透明底；个性化标题滚动时固定；摄像头页标题/通知改名「小米摄像头提醒」，摄像头列表在顶部、逐台开关、说明在卡片下；屏保行显示「系统屏保 Aerial」，点开索尼 DaydreamActivity 再返回仍显示 Aerial 和 Aerial 选项；天气用 Gboard 输入 Tokyo 成功并显示「東京 · 5℃」，自动定位恢复嘉兴且焦点回「设置城市」；开「网格多路播放」后 4C 用软解 SD 848×480 出画面、圆角裁剪正常，C700 硬解 15 秒失败后自动重试软解（日志 `preview ... software=true`），但当晚 C700 在网格和全屏都连不上（只显示「正在连接…」，没建解码器，和 4C 同时连有关还是相机/P2P 状态要等电视醒后再单独确认）；全屏页初始焦点在左下四方块按钮，按右依次到 Sound Off/Auto/云台箭头，OK 返回网格；空位「在手机页添加摄像头」、门铃「离线」正常。
+  - **电视没测完**：关于页的「不是默认桌面」可点项（电视上 Aerial 是默认桌面，显示绿点「Aerial 是默认桌面」）；FongMi 视频重载（电视 22:59 左右休眠，且 `E:/Github/TV/FongMi/Release` 只有 arm 包，x86_64 模拟器装不了）。**电视上「网格多路播放」测试时打开了，睡着前没来得及关**；电视醒来后可在摄像头页把它关掉/或保留，天气已恢复自动定位（嘉兴）。真机都没改别的设置。
+  - 模拟器 Android TV 36（`AerialTV36x64`，x86_64，standardCamera debug）：没有 Dream 页且没系统屏保时显示 Aerial 自己的选项；用 `settings put secure screensaver_components com.google.android.tvlauncher/...` + `screen_saver_timeout` 造出系统屏保后显示「System Screensaver · Android TV Home」、隐藏 Aerial 选项并提示，点击回退到系统设置并返回；测完已删除两项。关于页在非默认桌面时出现可点「Choose the Default Home App」，点开系统 Default home app 选择页，返回后默认桌面仍是 Android TV Home。摄像头页用种子假数据（长名字）验证默认项换行布局；假数据网格打开焦点在第一台、方向键移动、全屏四方块按钮初始焦点/半透明/方向键/OK 回网格。
+
 ## 未发布：同步 3 条上游修复、fork 更新源、2.28.1-wdw（2026-12-12）
 
 - 合入三条：`6186201` 屏保连按返回只排一个启动任务、`5dd8857` 手机页空 PIN 点解锁把光标放进输入框、`d1067cf` 的安全项（更新包签名读不出时拒绝安装、更新/天气 HTTP 读取上限、断点续传 `If-Range`/416、手机页 POST 同源检查、表单 64KB 上限、拒绝 chunked、PIN 计数加锁、机型名转义）。没合守护、ADB、其它机型相关部分（本机只用索尼、无守护、无 ADB）。

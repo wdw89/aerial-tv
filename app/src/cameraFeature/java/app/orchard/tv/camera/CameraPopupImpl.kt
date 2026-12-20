@@ -3,18 +3,23 @@ package app.orchard.tv.camera
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.Outline
 import android.graphics.PixelFormat
+import android.graphics.SurfaceTexture
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
 import android.view.KeyEvent
-import android.view.SurfaceHolder
-import android.view.SurfaceView
+import android.view.Surface
+import android.view.TextureView
 import android.view.View
+import android.view.ViewOutlineProvider
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import app.orchard.tv.BuildConfig
@@ -42,6 +47,7 @@ object CameraPopupImpl {
     private var cameraDid = ""
     private var eventLabel: TextView? = null
     private var statusLabel: TextView? = null
+    private var liveLabel: TextView? = null
 
     @Synchronized
     @JvmStatic
@@ -86,11 +92,15 @@ object CameraPopupImpl {
         val wm = context.getSystemService(WindowManager::class.java) ?: return
         window = wm
 
+        val radius = dp(context, 16).toFloat()
         val popup = PopupLayout(context).apply {
-            background = GradientDrawable().apply {
-                setColor(Color.rgb(12, 14, 18))
-                cornerRadius = dp(context, 14).toFloat()
-                setStroke(dp(context, 1), Color.rgb(70, 76, 88))
+            // Transparent behind the children so the translucent glass footer can pick up a little
+            // of the app underneath; the video and the footer draw the card itself.
+            clipToOutline = true
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height, radius)
+                }
             }
             isFocusable = true
             isFocusableInTouchMode = true
@@ -103,48 +113,126 @@ object CameraPopupImpl {
             }
         }
 
+        // Apple TV style: a compact 16:9 picture with a light footer bar and an orange LIVE
+        // badge. The default 320 dp picture is about a third of the 960 dp canvas; small and
+        // large step down and up from there.
+        val pictureWidth = when (request.optString("size", "medium")) {
+            "small" -> dp(context, 240)
+            "large" -> dp(context, 400)
+            else -> dp(context, 320)
+        }
+        val pictureHeight = pictureWidth * 9 / 16
+        val footerHeight = dp(context, 52)
         val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         popup.addView(column, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-        val picture = SurfaceView(context)
-        column.addView(picture, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-        // The picture stays the video, with the event as a title and the remote hint as a subtitle
-        // in the panel underneath it, as in the PIP mock-up.
-        val name = TextView(context).apply {
-            setTextColor(Color.WHITE); textSize = 14f; setText(camera.name.ifEmpty { camera.did })
-            setPadding(dp(context, 16), dp(context, 8), dp(context, 16), 0)
-        }
-        popup.addView(name, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP))
-        val text = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.rgb(12, 14, 18))
-        }
-        column.addView(text, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 82)))
-        val event = TextView(context).apply {
-            setTextColor(Color.WHITE); textSize = 22f
-            setPadding(dp(context, 16), dp(context, 6), dp(context, 16), 0)
-            setText(eventText(context, request.optString("kind")))
-        }
-        text.addView(event)
-        val hint = TextView(context).apply {
-            setTextColor(Color.rgb(180, 188, 200)); textSize = 13f
-            setText(context.getString(R.string.cam_popup_hint))
-            setPadding(dp(context, 16), dp(context, 2), dp(context, 16), dp(context, 8))
-        }
-        text.addView(hint)
-        eventLabel = event
-        statusLabel = TextView(context).apply {
-            setTextColor(Color.WHITE); textSize = 16f; gravity = Gravity.CENTER
-            setText(context.getString(R.string.cam_popup_connecting))
-        }
-        popup.addView(statusLabel, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
 
-        val size = request.optString("size", "medium")
-        val widthDp = if (size == "small") 320 else if (size == "large") 640 else 480
-        val heightDp = if (size == "small") 200 else if (size == "large") 400 else 300
+        val videoBox = FrameLayout(context).apply { setBackgroundColor(Color.BLACK) }
+        // The popup shows the camera's SD stream (848×480), decoded in software so an alert never
+        // takes a hardware decoder away from a video app that is playing. TextureView lets the
+        // picture and footer share one rounded card.
+        val picture = TextureView(context).apply {
+            // Only the top corners belong to the picture; extend the rounded rect below the view
+            // so the bottom corners land on the footer instead of cutting the video's bottom edge.
+            clipToOutline = true
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height + footerHeight, radius)
+                }
+            }
+        }
+        videoBox.addView(picture, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+
+        val live = TextView(context).apply {
+            text = context.getString(R.string.cam_popup_live)
+            setTextColor(Color.WHITE)
+            textSize = 11f
+            setTypeface(typeface, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setPadding(dp(context, 9), dp(context, 3), dp(context, 9), dp(context, 3))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(255, 149, 0))
+                cornerRadius = dp(context, 12).toFloat()
+            }
+            visibility = View.GONE
+        }
+        videoBox.addView(live, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END).apply {
+            setMargins(0, 0, dp(context, 10), dp(context, 10))
+        })
+
+        val status = TextView(context).apply {
+            setTextColor(Color.WHITE)
+            textSize = 13f
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                setColor(0xCC000000.toInt())
+                cornerRadius = dp(context, 14).toFloat()
+            }
+            setPadding(dp(context, 14), dp(context, 7), dp(context, 14), dp(context, 7))
+            text = context.getString(R.string.cam_popup_connecting)
+        }
+        videoBox.addView(status, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        column.addView(videoBox, LinearLayout.LayoutParams(pictureWidth, pictureHeight))
+
+        // Plain translucent dark glass: this TV reports Blur supported on device: false, so the
+        // footer has no blur, sheen or rim; it lets the app underneath show through at 25%.
+        val footer = FrameLayout(context).apply {
+            background = GradientDrawable().apply {
+                setColor(0xC0202022.toInt())
+                cornerRadii = floatArrayOf(0f, 0f, 0f, 0f, radius, radius, radius, radius)
+            }
+        }
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(context, 12), 0, dp(context, 12), 0)
+        }
+        val icon = ImageView(context).apply {
+            setImageResource(R.drawable.ic_cam_popup)
+            setColorFilter(Color.WHITE)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setPadding(dp(context, 6), dp(context, 6), dp(context, 6), dp(context, 6))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(0x3DFFFFFF)
+            }
+        }
+        row.addView(icon, LinearLayout.LayoutParams(dp(context, 28), dp(context, 28)))
+        val event = eventText(context, request.optString("kind"))
+        val cameraName = camera.name.ifBlank { camera.did }
+        val title = TextView(context).apply {
+            text = if (event.isEmpty()) cameraName else "$cameraName · $event"
+            setTextColor(Color.WHITE)
+            textSize = 14f
+            setTypeface(typeface, Typeface.BOLD)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        val hint = TextView(context).apply {
+            text = context.getString(R.string.cam_popup_hint)
+            setTextColor(0xCCEBEBF5.toInt())
+            textSize = 11.5f
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        val textColumn = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(title)
+            addView(hint)
+        }
+        row.addView(textColumn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+            marginStart = dp(context, 10)
+        })
+        footer.addView(row, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        column.addView(footer, LinearLayout.LayoutParams(pictureWidth, footerHeight))
+
+        eventLabel = title
+        statusLabel = status
+        liveLabel = live
+
         val lp = WindowManager.LayoutParams(
-            dp(context, widthDp), dp(context, heightDp),
+            pictureWidth, pictureHeight + footerHeight,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = when (request.optString("corner")) {
@@ -153,8 +241,8 @@ object CameraPopupImpl {
                 "top_start" -> Gravity.TOP or Gravity.START
                 else -> Gravity.BOTTOM or Gravity.END
             }
-            x = dp(context, 32)
-            y = if (gravity and Gravity.TOP != 0) dp(context, 96) else dp(context, 32)
+            x = dp(context, 28)
+            y = if (gravity and Gravity.TOP != 0) dp(context, 36) else dp(context, 28)
         }
         try {
             wm.addView(popup, lp)
@@ -170,34 +258,49 @@ object CameraPopupImpl {
 
         if (fake) {
             statusLabel?.visibility = View.GONE
+            live.visibility = View.VISIBLE
         } else {
-            val live = LiveStream(
+            val liveStream = LiveStream(
                 camera = camera,
                 auth = auth,
-                quality = request.optString("quality", "auto"),
+                quality = "sd",
                 onState = { state ->
                     main.post { showState(context, state) }
                 },
                 onVideoSize = { _, _ -> },
                 onAudioUnsupported = {},
+                preferSoftwareDecoder = true,
             )
-            stream = live
-            live.setListening(request.optBoolean("sound", false))
-            picture.holder.addCallback(object : SurfaceHolder.Callback {
-                override fun surfaceCreated(holder: SurfaceHolder) { live.setSurface(holder.surface) }
-                override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {}
-                override fun surfaceDestroyed(holder: SurfaceHolder) { live.setSurface(null) }
-            })
+            stream = liveStream
+            liveStream.setListening(request.optBoolean("sound", false))
+            var surface: Surface? = null
+            fun attachSurface() {
+                val texture = picture.surfaceTexture ?: return
+                if (surface == null) surface = Surface(texture)
+                liveStream.setSurface(surface)
+            }
+            picture.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                override fun onSurfaceTextureAvailable(texture: SurfaceTexture, width: Int, height: Int) { attachSurface() }
+                override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture, width: Int, height: Int) {}
+                override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean {
+                    liveStream.setSurface(null)
+                    surface?.release()
+                    surface = null
+                    return true
+                }
+                override fun onSurfaceTextureUpdated(texture: SurfaceTexture) {}
+            }
+            if (picture.isAvailable) attachSurface()
 
             if (MiHomeSession.isRestored()) {
-                live.start()
+                liveStream.start()
             } else {
                 // The Go bridge's account registry is per process; restore it before opening a stream.
                 thread(name = "camera-popup-restore", isDaemon = true) {
                     val result = runCatching { MiHomeSession.restore(context) }.getOrNull()
                     main.post {
                         if (root == null) return@post
-                        if (result is MiHomeLoginResult.Success) live.start()
+                        if (result is MiHomeLoginResult.Success) liveStream.start()
                         else statusLabel?.text = context.getString(R.string.cam_popup_failed)
                     }
                 }
@@ -210,12 +313,32 @@ object CameraPopupImpl {
 
     private fun showState(context: Context, state: StreamState) {
         val label = statusLabel ?: return
+        val live = liveLabel
         when (state) {
-            is StreamState.Connecting -> label.text = context.getString(R.string.cam_popup_connecting)
-            is StreamState.WaitingPicture -> label.text = context.getString(R.string.cam_popup_connecting)
-            is StreamState.Streaming -> label.visibility = View.GONE
-            is StreamState.Retrying -> label.text = context.getString(R.string.cam_popup_connecting)
-            is StreamState.Failed -> label.text = context.getString(R.string.cam_popup_failed)
+            is StreamState.Connecting -> {
+                label.text = context.getString(R.string.cam_popup_connecting)
+                label.visibility = View.VISIBLE
+                live?.visibility = View.GONE
+            }
+            is StreamState.WaitingPicture -> {
+                label.text = context.getString(R.string.cam_popup_connecting)
+                label.visibility = View.VISIBLE
+                live?.visibility = View.GONE
+            }
+            is StreamState.Streaming -> {
+                label.visibility = View.GONE
+                live?.visibility = View.VISIBLE
+            }
+            is StreamState.Retrying -> {
+                label.text = context.getString(R.string.cam_popup_connecting)
+                label.visibility = View.VISIBLE
+                live?.visibility = View.GONE
+            }
+            is StreamState.Failed -> {
+                label.text = context.getString(R.string.cam_popup_failed)
+                label.visibility = View.VISIBLE
+                live?.visibility = View.GONE
+            }
         }
     }
 
@@ -225,6 +348,10 @@ object CameraPopupImpl {
         CameraEventKind.Person -> context.getString(R.string.cam_event_person)
         CameraEventKind.LoudSound -> context.getString(R.string.cam_event_loud)
         CameraEventKind.Pet -> context.getString(R.string.cam_event_pet)
+        CameraEventKind.Doorbell -> context.getString(R.string.cam_event_doorbell)
+        CameraEventKind.SomeoneAtDoor -> context.getString(R.string.cam_event_at_door)
+        CameraEventKind.SomeonePassedBy -> context.getString(R.string.cam_event_passed_by)
+        CameraEventKind.Tamper -> context.getString(R.string.cam_event_tamper)
         null -> key
     }
 
@@ -258,6 +385,7 @@ object CameraPopupImpl {
         fakePopup = false
         eventLabel = null
         statusLabel = null
+        liveLabel = null
         old?.stop()
     }
 
