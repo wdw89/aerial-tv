@@ -47,7 +47,6 @@ object CameraPopupImpl {
     private var cameraDid = ""
     private var eventLabel: TextView? = null
     private var statusLabel: TextView? = null
-    private var liveLabel: TextView? = null
 
     @Synchronized
     @JvmStatic
@@ -113,9 +112,9 @@ object CameraPopupImpl {
             }
         }
 
-        // Apple TV style: a compact 16:9 picture with a light footer bar and an orange LIVE
-        // badge. The default 320 dp picture is about a third of the 960 dp canvas; small and
-        // large step down and up from there.
+        // Apple TV style: a compact 16:9 picture with a dark translucent footer bar. The default
+        // 320 dp picture is about a third of the 960 dp canvas; small and large step down and up
+        // from there.
         val pictureWidth = when (request.optString("size", "medium")) {
             "small" -> dp(context, 240)
             "large" -> dp(context, 400)
@@ -141,23 +140,6 @@ object CameraPopupImpl {
             }
         }
         videoBox.addView(picture, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-
-        val live = TextView(context).apply {
-            text = context.getString(R.string.cam_popup_live)
-            setTextColor(Color.WHITE)
-            textSize = 11f
-            setTypeface(typeface, Typeface.BOLD)
-            gravity = Gravity.CENTER
-            setPadding(dp(context, 9), dp(context, 3), dp(context, 9), dp(context, 3))
-            background = GradientDrawable().apply {
-                setColor(Color.rgb(255, 149, 0))
-                cornerRadius = dp(context, 12).toFloat()
-            }
-            visibility = View.GONE
-        }
-        videoBox.addView(live, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END).apply {
-            setMargins(0, 0, dp(context, 10), dp(context, 10))
-        })
 
         val status = TextView(context).apply {
             setTextColor(Color.WHITE)
@@ -227,7 +209,6 @@ object CameraPopupImpl {
 
         eventLabel = title
         statusLabel = status
-        liveLabel = live
 
         val lp = WindowManager.LayoutParams(
             pictureWidth, pictureHeight + footerHeight,
@@ -258,7 +239,6 @@ object CameraPopupImpl {
 
         if (fake) {
             statusLabel?.visibility = View.GONE
-            live.visibility = View.VISIBLE
         } else {
             val liveStream = LiveStream(
                 camera = camera,
@@ -313,31 +293,25 @@ object CameraPopupImpl {
 
     private fun showState(context: Context, state: StreamState) {
         val label = statusLabel ?: return
-        val live = liveLabel
         when (state) {
             is StreamState.Connecting -> {
                 label.text = context.getString(R.string.cam_popup_connecting)
                 label.visibility = View.VISIBLE
-                live?.visibility = View.GONE
             }
             is StreamState.WaitingPicture -> {
                 label.text = context.getString(R.string.cam_popup_connecting)
                 label.visibility = View.VISIBLE
-                live?.visibility = View.GONE
             }
             is StreamState.Streaming -> {
                 label.visibility = View.GONE
-                live?.visibility = View.VISIBLE
             }
             is StreamState.Retrying -> {
                 label.text = context.getString(R.string.cam_popup_connecting)
                 label.visibility = View.VISIBLE
-                live?.visibility = View.GONE
             }
             is StreamState.Failed -> {
                 label.text = context.getString(R.string.cam_popup_failed)
                 label.visibility = View.VISIBLE
-                live?.visibility = View.GONE
             }
         }
     }
@@ -385,7 +359,6 @@ object CameraPopupImpl {
         fakePopup = false
         eventLabel = null
         statusLabel = null
-        liveLabel = null
         old?.stop()
     }
 

@@ -137,15 +137,14 @@
     <string name="cam_popup_connecting">正在连接…</string>
     <string name="cam_popup_waiting">等待画面…</string>
     <string name="cam_popup_retrying">%d 秒后重连</string>
-    <string name="cam_live">实时</string>
     <string name="cam_back">返回</string>
     <string name="cam_retry">重试</string>
     <string name="cam_ptz_hint">方向键：转动摄像头</string>
     <string name="cam_sound_on">声音开</string>
     <string name="cam_sound_off">声音关</string>
     <string name="cam_quality_auto">自动</string>
-    <string name="cam_quality_hd">高清</string>
-    <string name="cam_quality_sd">标清</string>
+    <string name="cam_quality_hd">HD</string>
+    <string name="cam_quality_sd">SD</string>
     <string name="cam_popup_failed">摄像头不可用</string>
     <string name="cam_offline">离线</string>
     <string name="cam_offline_hint">有人按门铃时上线</string>
@@ -485,9 +484,11 @@
     <string name="cam_hidden_cameras">隐藏的摄像头</string>
     <string name="cam_hidden_cameras_hint">勾选的摄像头不在网格显示，提醒仍有效；也可在网格视频的三点菜单里隐藏。</string>
     <string name="cam_all_hidden">所有摄像头已隐藏，可在个性化里重新显示。</string>
-    <string name="cam_popup_live">LIVE</string>
     <string name="cam_event_doorbell">门铃响了</string>
     <string name="cam_event_at_door">有人停留</string>
     <string name="cam_event_passed_by">有人经过</string>
     <string name="cam_event_tamper">门铃被强拆</string>
+    <string name="cam_stream_streaming">传输中</string>
+    <string name="cam_stream_fps">%1$s · %2$d fps</string>
+    <string name="cam_quality_p">%1$dp</string>
 </resources>

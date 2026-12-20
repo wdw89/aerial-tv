@@ -21,11 +21,10 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.relocation.BringIntoViewResponder
 import androidx.compose.foundation.relocation.bringIntoViewResponder
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.layout.Arrangement
@@ -960,10 +959,15 @@ private fun CameraAlertFeatures(
             },
     ) {
         BasicText(stringResource(R.string.cam_sources), style = Type.Body, maxLines = 1)
-        Spacer(Modifier.height(6.dp))
-        FlowRow(
+        Spacer(Modifier.height(8.dp))
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(Palette.Fill)
+                .border(1.dp, Palette.Hairline, RoundedCornerShape(14.dp))
+                .padding(4.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             cameras.forEachIndexed { index, camera ->
                 AlertCameraTab(
@@ -971,10 +975,10 @@ private fun CameraAlertFeatures(
                     selected = camera.did == selectedDid,
                     rowStart = index == 0,
                     rowEnd = index == cameras.lastIndex,
+                    modifier = Modifier.weight(1f),
                 ) { selectedDid = camera.did }
             }
         }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.Hairline))
         val camera = cameras.firstOrNull { it.did == selectedDid } ?: cameras.first()
         val modelKinds = catalog.kindsFor(camera.model)
         val kinds = if (modelKinds.isNullOrEmpty()) CameraEventKind.entries else modelKinds
@@ -1004,9 +1008,8 @@ private fun CameraAlertFeatures(
 }
 
 /**
- * One tab in the camera underline bar: the selected tab keeps a white label and a short white
- * bar underneath when focus moves down to the event chips; focus itself is the usual near-white
- * plate around the label.
+ * One segment of the camera segmented control: the selected segment is a lighter gray inside
+ * the track, and focus is the usual near-white plate with dark text.
  */
 @Composable
 private fun AlertCameraTab(
@@ -1014,59 +1017,47 @@ private fun AlertCameraTab(
     selected: Boolean,
     rowStart: Boolean,
     rowEnd: Boolean,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     val rail = LocalRailFocus.current
     Pressable(
         onClick = onClick,
-        focusedScale = 1.06f,
-        modifier = Modifier.focusProperties {
+        focusedScale = 1.02f,
+        modifier = modifier.focusProperties {
             if (rowStart) left = rail ?: FocusRequester.Cancel
             if (rowEnd) right = FocusRequester.Cancel
         },
     ) { state ->
-        val plate by animateColorAsState(
-            if (state.focused) Palette.Focus else Color.Transparent,
+        val bg by animateColorAsState(
+            when {
+                state.focused -> Palette.Focus
+                selected -> Color(0xFF636366)
+                else -> Color.Transparent
+            },
             tween(140, easing = Motion.EaseOut),
-            label = "alert-tab-plate",
-        )
-        val indicator by animateColorAsState(
-            if (selected) Palette.Label else Color.Transparent,
-            tween(140, easing = Motion.EaseOut),
-            label = "alert-tab-indicator",
+            label = "alert-segment-bg",
         )
         val fg = when {
             state.focused -> Palette.OnFocus
             selected -> Palette.Label
             else -> Palette.SecondaryLabel
         }
-        Column(
-            Modifier.drawBehind {
-                if (indicator.alpha > 0f) {
-                    val inset = 12.dp.toPx()
-                    val thickness = 3.dp.toPx()
-                    drawRoundRect(
-                        color = indicator,
-                        topLeft = Offset(inset, size.height - thickness),
-                        size = Size(size.width - inset * 2, thickness),
-                        cornerRadius = CornerRadius(thickness / 2, thickness / 2),
-                    )
-                }
-            },
-            horizontalAlignment = Alignment.CenterHorizontally,
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .drawBehind { drawRect(bg) }
+                .height(36.dp)
+                .padding(horizontal = 12.dp),
+            contentAlignment = Alignment.Center,
         ) {
-            Box(
-                Modifier
-                    .clip(RoundedCornerShape(50))
-                    .drawBehind { drawRect(plate) }
-                    .height(38.dp)
-                    .padding(horizontal = 18.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                BasicText(label, style = Type.Body.copy(color = fg), maxLines = 1)
-            }
-            Spacer(Modifier.height(4.dp))
-            Spacer(Modifier.height(3.dp))
+            BasicText(
+                label,
+                style = Type.Body.copy(color = fg),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

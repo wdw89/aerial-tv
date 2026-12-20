@@ -138,7 +138,6 @@
     <string name="cam_popup_connecting">Connecting…</string>
     <string name="cam_popup_waiting">Waiting for the picture…</string>
     <string name="cam_popup_retrying">Reconnecting in %d s</string>
-    <string name="cam_live">Live</string>
     <string name="cam_back">Back</string>
     <string name="cam_retry">Retry</string>
     <string name="cam_ptz_hint">Arrows: pan/tilt</string>
@@ -486,9 +485,11 @@
     <string name="cam_hidden_cameras">Hidden cameras</string>
     <string name="cam_hidden_cameras_hint">Ticked cameras are hidden from the grid; alerts still work. You can also hide a camera from the three-dot menu on its card.</string>
     <string name="cam_all_hidden">All cameras are hidden. Show them again in Personalize.</string>
-    <string name="cam_popup_live">LIVE</string>
     <string name="cam_event_doorbell">Doorbell ring</string>
     <string name="cam_event_at_door">Someone at door</string>
     <string name="cam_event_passed_by">Someone passed by</string>
     <string name="cam_event_tamper">Doorbell removed</string>
+    <string name="cam_stream_streaming">Streaming</string>
+    <string name="cam_stream_fps">%1$s · %2$d fps</string>
+    <string name="cam_quality_p">%1$dp</string>
 </resources>

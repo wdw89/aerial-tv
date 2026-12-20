@@ -35,6 +35,8 @@ class LiveStream(
     private val preferSoftwareDecoder: Boolean = CameraModels.prefersSoftware(camera.model),
     /** 1 for a grid preview: try once, then show offline instead of reconnecting forever. */
     private val maxAttempts: Int = Int.MAX_VALUE,
+    /** Actual decoded frame rate, reported once per second while a decoder is running. */
+    private val onFps: (Int) -> Unit = {},
 ) {
     private val lock = Any()
     private val commands = Executors.newSingleThreadExecutor()
@@ -201,7 +203,7 @@ class LiveStream(
                     VideoDecoder(target, codec == CODEC_H265, { width, height ->
                         onVideoSize(width, height)
                         onState(StreamState.Streaming)
-                    }, preferSoftware = preferSoftwareDecoder)
+                    }, preferSoftware = preferSoftwareDecoder, onFps = { fps -> if (running) onFps(fps) })
                 } catch (e: Exception) {
                     Log.w(TAG, "${camera.name}: decoder failed: ${e.message ?: e.javaClass.simpleName}")
                     running = false

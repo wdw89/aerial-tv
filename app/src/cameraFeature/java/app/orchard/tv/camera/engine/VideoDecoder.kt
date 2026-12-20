@@ -16,6 +16,8 @@ class VideoDecoder(
     h265: Boolean,
     private val onSize: (width: Int, height: Int) -> Unit,
     preferSoftware: Boolean = false,
+    /** Decoded pictures released to the surface in the last one-second window. */
+    private val onFps: (Int) -> Unit = {},
 ) {
     private val codec: MediaCodec
     private val drain: Thread
@@ -134,6 +136,7 @@ class VideoDecoder(
                     "CameraStream",
                     "decoder ${codec.name}: $frames fps, received ${totalInputs - seenInputs}, dropped ${totalDrops - seenDrops}, pts ${if (totalPtsCount > lastPtsCount) (totalPtsSum - lastPtsSum) / (totalPtsCount - lastPtsCount) else 0} ms",
                 )
+                runCatching { onFps(frames) }
                 seenInputs = totalInputs
                 seenDrops = totalDrops
                 lastPtsSum = totalPtsSum

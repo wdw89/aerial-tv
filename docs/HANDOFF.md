@@ -2,6 +2,15 @@
 
 写给接手 Aerial 的人或 AI。先读这份，再读 [ARCHITECTURE.md](ARCHITECTURE.md) 和 [devices/](devices/)。
 
+## 未发布：全屏 HUD / 弹窗去 LIVE / 软硬解切换（2026-12-20）
+
+- 全屏 HUD 重做（方案 1，底部统一 HUD）：去掉右上角标题和独立 Pill 底色，改成一条底部 180dp 半透明黑色渐变（只随 HUD 显示，传输中 5 秒自动隐藏时连同渐变一起淡出不可见，任意键唤回）。左下相机名 22sp 粗体 + 状态副标题；副标题传输中显示 `Streaming · N fps`（中文 `传输中 · N fps`，`VideoDecoder` 新增 `onFps` 每秒回报实际解码输出帧率，`LiveStream` 透传，切清晰度/重连重置，不是原始流 received 帧率），连接中/等待/重试/失败显示对应状态文案，失败保留居中错误卡片和重试。中间横排 `← ↑ ↓ →` 云台按钮（仅云台型号，去掉原 `cam_ptz_hint`）；右下依次是分辨率按钮、软解/硬解切换、静音、grid 图标。所有 HUD 控件未聚焦无独立背景，聚焦时白底深色反显（和桌面右上角一致）。
+- 分辨率显示：右下按钮按实际解码高度显示 `480p`/`1080p`/`1440p`/`1800p`/`2160p`（`cam_quality_p` 五语），未出画面时手动档显示该档高度 p、Auto 显示「自动」；向上弹的清晰度列表只显示 `自动` 和 `宽×高`（848×480、1920×1080、3200×1800、3840×2160 等），不再带 p/中文标清高清。中文 `cam_quality_hd/sd` 改回 HD/SD（手机页等共用）。
+- 全屏右下新增软解/硬解切换：复用五语 `cam_decode_software`/`cam_decode_hardware`，点击切换 `CameraAlertPrefs.setFullscreenSoftware` 并立即停止旧流重连、重置分辨率和 fps；质量 Auto 时硬解走最大档（C700 4K、4C 3.5K 3200×1800），软解仍按 `autoQuality` 选 ≤1080p；手动档保持档位只换解码方式。网格解码偏好不变，弹窗始终软解。
+- 弹窗去掉黄色背景 LIVE 徽标（`CameraPopupImpl` 去掉 `live` TextView/`liveLabel`，删除 `cam_popup_live`、`cam_live` 五语文案）；连接中/失败仍是黑屏 + 居中提示胶囊（`cam_popup_connecting`/`cam_popup_failed`），传输中隐藏提示，只剩画面 + 底部信息条。
+- 全屏 Back：清晰度列表开→关列表；HUD 显示→藏 HUD；无 HUD→`finish()` 回到之前界面，不再发 HOME Intent（弹窗进入回到原视频 App 或桌面，网格/默认全屏进入回到网格）。grid 图标始终回网格：从网格进入直接 finish，从弹窗新建任务进入（`isTaskRoot`）先起 `CameraHomeActivity` 再 finish。
+- 验证：`:app:compileStandardCameraReleaseKotlin`、`:app:testStandardDebugUnitTest`、`:app:assembleStandardCameraRelease` 通过；release + `31.dm` 已用 `install-multiple -r` 装到索尼 VH21（`speed-profile`）。装包时电视休眠，用 `am start -n app.orchard.tv.wdw/app.orchard.tv.MainActivity` 启动了进程（未亮屏/未动遥控器），13:51:13 MQTT 重新订阅三台相机。**未在真机目视验证**：新 HUD 布局、自动隐藏渐变、聚焦白底反显、fps 副标题、软解/硬解切换（含 3.5K 硬解流畅度）、分辨率列表、弹窗无 LIVE、Back 返回目标，待户主在电视上确认。
+
 ## 未发布：门铃 3 提醒类型（2026-12-20）
 
 - 小米智能门铃 3 在提醒 tab 里没有事件 chip 的原因：不是门铃离线。事件表按型号从 `camera_events.json` / MIoT 规格（`home.miot-spec.com/api/spec/<model>`，公开、不查设备在线状态）来；门铃 3（`madv.cateye.mi3iot`）的事件 type 是 `doorbell-ring` / `someone-at-the-door` / `someone-passed-by` / `doorbell-forcibly-removed`，原来 `CameraEventCatalog.kindOfType` 只认摄像头的 `someone-appeared`/`object-motion` 等，解析出空事件表并写进自动缓存；`refresh` 又因为"已有该型号"不再重拉，UI 就一个选项都没有。
@@ -13,6 +22,7 @@
 - 个性化「小米摄像头提醒」重排：登录状态组下面先是「显示提醒」开关；打开后是一张按相机分「tab」的卡片：上面一排相机名 tab（当前选中的相机 tab 高亮），下面多选 chip 只列出**这台相机型号实际支持的事件**（`CameraEventCatalog.kindsFor(model)`，未知型号退回 5 种；C700 5 种，4C 3.5K 无宝宝哭声只显示 4 种）；再下面单独一张卡片是统一设置（显示时长、大小、位置、摄像头声音、冷却时间）。原「提醒的摄像头」多选卡片和全局事件开关行删掉。
 - 事件开关改为**按相机**存：`CameraAlertPrefs.kindsByCamera`（偏好 `camera_kinds`，did → 事件集合），未单独设置过的相机沿用原来的全局 `kinds`；`AlertPolicySettings.enabledKindsByCamera` 让 `AlertPolicy` 按相机 did 取事件集合（`AlertPolicyTest` 加了覆盖测试，`CameraEventCatalogTest` 加了 kindsFor 测试）。在 TV 里把某台相机事件全取消会同时把 `CameraDevice.alerts` 设为 false，重新勾选任一事件会设回 true；手机页每台相机的开关仍通过 `alerts` 生效。`CameraAlertStatus` 的 policy JSON 增加 `kindsByCamera`；手机页全局 `kinds` 仍写 `enabledKinds`（作为未单独设置相机的默认）。
 - 下划线 tab 样式（2026-12-20，户主反馈胶囊 tab 不像 tab）：相机名横排无背景，选中项白字 + 底部 3dp 白色圆头指示条，整排下方一条 1dp 分隔线；焦点仍是近白胶囊，焦点移到事件 chip 后选中指示条和亮字仍保留。事件 chip 与 tab 间留 14dp。首次实现时指示条用 `fillMaxWidth()` 被量成整卡宽度，导致每个 tab 独占一行竖排；改为在 tab 自身 `drawBehind` 按自身宽度画 3dp 指示条，三个 tab 恢复横排。重新编译 release 装到索尼 VH21（`speed-profile`），单测通过；真机目视效果待确认。
+- 分段控件样式（2026-12-20，提交 157583a 之后试户主要求的方案 B）：相机 tab 改为 iOS 分段控件——整条圆角轨道（`Palette.Fill` 底 + 1dp `Palette.Hairline` 描边，4dp 内边距），三个相机等宽分段（`Row` + `weight(1f)`，段间距 4dp），选中段为 `0xFF636366` 灰底白字，未选中透明底次级白字，焦点仍是近白板深色字（`focusedScale=1.02`），段高 36dp、圆角 10dp；去掉下划线和底部分隔线，事件 chip 保持下方 14dp。单测和 `assembleStandardCameraRelease` 通过，release + `31.dm` 已装到电视（`speed-profile`，安装后已按 Home 恢复 Aerial，MQTT 11:26:58 重新订阅），真机目视效果待户主确认；此改动未提交（工作区）。
 - 验证：`compileStandardCameraReleaseKotlin`、`testStandardDebugUnitTest`、`assembleStandardCameraRelease` 通过，release + `31.dm` 已装到索尼 VH21（`speed-profile`）。**没在电视上目视走查**：装包时电视正在播影视仓，没动遥控器；新 tab 布局、4C 型号事件过滤和按相机开/关持久化待真机确认。
 
 ## 未发布：摄像头通知弹窗 Apple TV 风格（2026-12-20）

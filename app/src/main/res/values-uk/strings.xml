@@ -130,7 +130,6 @@
     <string name="cam_popup_connecting">Підключення…</string>
     <string name="cam_popup_waiting">Очікування зображення…</string>
     <string name="cam_popup_retrying">Перепідключення через %d с</string>
-    <string name="cam_live">У ефірі</string>
     <string name="cam_back">Назад</string>
     <string name="cam_retry">Повторити</string>
     <string name="cam_ptz_hint">Стрілки: поворот</string>
@@ -478,9 +477,11 @@
     <string name="cam_hidden_cameras">Приховані камери</string>
     <string name="cam_hidden_cameras_hint">Позначені камери не показуються в сітці; оповіщення працюють. Сховати камеру можна й у меню з трьох крапок на її плитці.</string>
     <string name="cam_all_hidden">Усі камери приховано. Показати їх знову можна в «Персоналізації».</string>
-    <string name="cam_popup_live">LIVE</string>
     <string name="cam_event_doorbell">Дзвінок у двері</string>
     <string name="cam_event_at_door">Хтось біля дверей</string>
     <string name="cam_event_passed_by">Хтось пройшов повз</string>
     <string name="cam_event_tamper">Дверний дзвінок знято</string>
+    <string name="cam_stream_streaming">Трансляція</string>
+    <string name="cam_stream_fps">%1$s · %2$d fps</string>
+    <string name="cam_quality_p">%1$dp</string>
 </resources>

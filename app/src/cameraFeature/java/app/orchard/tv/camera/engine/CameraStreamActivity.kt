@@ -4,8 +4,12 @@ import android.app.Activity
 import android.content.Intent
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.PixelFormat
+import android.graphics.Shader
+import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
 import android.os.Build
@@ -46,19 +50,18 @@ class CameraStreamActivity : Activity(), SurfaceHolder.Callback {
     private var surface: SurfaceView? = null
     private val main = Handler(Looper.getMainLooper())
     private lateinit var root: FrameLayout
-    private lateinit var topBar: LinearLayout
-    private lateinit var nameColumn: LinearLayout
-    private lateinit var bottomBar: LinearLayout
+    /** One overlay holding the gradient scrim and every control, so they hide together. */
+    private lateinit var hud: FrameLayout
     private lateinit var ptzGroup: LinearLayout
-    private var ptzHint: TextView? = null
     private lateinit var errorCard: LinearLayout
     private lateinit var errorTitle: TextView
     private lateinit var title: TextView
-    private lateinit var status: TextView
+    private lateinit var subtitle: TextView
     private lateinit var errorText: TextView
     private lateinit var soundButton: ImageButton
     private lateinit var qualityButton: TextView
-    private lateinit var backButton: View
+    private lateinit var decodeButton: TextView
+    private lateinit var gridButton: View
     private var qualityMenu: LinearLayout? = null
     private var qualityMenuOpen = false
     private var fake = false
@@ -66,13 +69,16 @@ class CameraStreamActivity : Activity(), SurfaceHolder.Callback {
     private var cameraName = ""
     private var quality = "auto"
     private var decodeSoftware = true
-    /** Resolution class of the picture actually decoded, 0 until first frame restarts the label. */
-    private var actualQualityLabel = 0
+    /** Height of the picture actually decoded; 0 until the first frame after a restart. */
+    private var actualHeight = 0
+    /** Decoded pictures per second from the decoder's one-second window. */
+    private var fps = 0
+    private var currentState: StreamState? = null
     private var listening = false
     private var motorised = false
     private var controlsVisible = true
     private var streaming = false
-    private var lastSize = ""
+    private var streamToken = 0
     private val hide = Runnable { if (streaming) hideControls() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -132,18 +138,18 @@ class CameraStreamActivity : Activity(), SurfaceHolder.Callback {
         // GPU on every frame.
         surface = SurfaceView(this).apply { holder.addCallback(this@CameraStreamActivity) }
         root.addView(surface, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-        root.addView(bottomScrim(), FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(130), Gravity.BOTTOM))
-        buildTopBar()
-        buildBottomBar()
+        buildHud()
         buildQualityMenu()
-        buildBackButton()
         buildErrorCard()
         setContentView(root)
-        backButton.post { runCatching { backButton.requestFocus() } }
+        qualityButton.post { runCatching { qualityButton.requestFocus() } }
+        currentState = StreamState.Connecting
         if (fake) {
-            status.text = getString(R.string.cam_live) + " · 1920×1080"
-            actualQualityLabel = CameraModels.qualityLabelRes(1920, 1080)
+            actualHeight = 1080
+            fps = 20
+            currentState = StreamState.Streaming
             updateButtons()
+            updateSubtitle()
         }
         showControls()
         // A model not in CameraModels: ask the public MIoT spec for ptz-camera and add the
@@ -151,12 +157,6 @@ class CameraStreamActivity : Activity(), SurfaceHolder.Callback {
         if (!motorised && !fake) {
             CameraModelSpec.probe(this, cameraModel) { ptz -> if (ptz) enablePtz() }
         }
-    }
-
-    private fun bottomScrim(): View = View(this).apply {
-        background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(0xB3000000.toInt(), 0x00000000))
-        isClickable = false
-        isFocusable = false
     }
 
     /** The picture runs to the screen edge; the system clock would sit on the camera's timestamp. */
@@ -177,110 +177,133 @@ class CameraStreamActivity : Activity(), SurfaceHolder.Callback {
         }
     }
 
-    private fun buildTopBar() {
-        // Top-left belongs to the camera's own timestamp, so the player's chrome sits top-right.
-        topBar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        nameColumn = LinearLayout(this).apply {
+    /** Whole HUD: one bottom scrim, name/status at left, PTZ at center, controls at right. */
+    private fun buildHud() {
+        hud = FrameLayout(this)
+        hud.addView(HudScrim(this), FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(180), Gravity.BOTTOM))
+
+        val nameColumn = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.END
+            gravity = Gravity.START
         }
-        title = OutlinedText(this).apply {
+        title = TextView(this).apply {
             text = cameraName
             setTextColor(Color.WHITE)
-            textSize = 18f
+            textSize = 22f
+            setTypeface(typeface, Typeface.BOLD)
             maxLines = 1
-            maxWidth = dp(420)
-            gravity = Gravity.END
+            maxWidth = dp(300)
             ellipsize = android.text.TextUtils.TruncateAt.END
         }
-        status = OutlinedText(this).apply {
-            setTextColor(0xFFB8BCC6.toInt())
-            textSize = 12f
-            gravity = Gravity.END
+        subtitle = TextView(this).apply {
+            setTextColor(0xCCEBEBF5.toInt())
+            textSize = 13f
+            maxLines = 1
+            maxWidth = dp(300)
+            ellipsize = android.text.TextUtils.TruncateAt.END
             text = getString(R.string.cam_popup_connecting)
         }
         nameColumn.addView(title)
-        nameColumn.addView(status)
-        if (motorised) addPtzHint()
-        topBar.addView(nameColumn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        root.addView(topBar, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).apply {
-            setMargins(0, dp(18), dp(20), 0)
+        nameColumn.addView(subtitle)
+        hud.addView(nameColumn, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.START).apply {
+            setMargins(dp(32), 0, 0, dp(22))
         })
-    }
 
-    private fun buildBottomBar() {
-        bottomBar = LinearLayout(this).apply {
+        ptzGroup = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(dp(24), dp(12), dp(24), dp(24))
         }
+        if (motorised) addPtzButtons()
+        hud.addView(ptzGroup, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+            setMargins(0, 0, 0, dp(22))
+        })
+
+        qualityButton = hudTextButton("").apply { setOnClickListener { openQualityMenu() } }
+        decodeButton = hudTextButton("").apply { setOnClickListener { toggleDecoder() } }
         soundButton = ImageButton(this).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
             setPadding(dp(10), dp(10), dp(10), dp(10))
             isFocusable = true
             isFocusableInTouchMode = true
-            background = StateListDrawable().apply {
-                addState(intArrayOf(android.R.attr.state_focused), pill(Color.WHITE, 22))
-                addState(intArrayOf(), pill(0x99000000.toInt(), 22).apply { setStroke(dp(1), 0x4DFFFFFF.toInt()) })
-            }
-            layoutParams = LinearLayout.LayoutParams(dp(42), dp(42)).apply {
-                marginStart = dp(8); marginEnd = dp(8)
-            }
+            background = hudBackground()
             setOnClickListener { toggleSound() }
             setOnFocusChangeListener { v, focused -> (v as ImageButton).setColorFilter(if (focused) Color.BLACK else Color.WHITE) }
         }
-        qualityButton = PillButton("").apply { setOnClickListener { openQualityMenu() } }
-        bottomBar.addView(soundButton)
-        bottomBar.addView(qualityButton)
-        ptzGroup = LinearLayout(this).apply {
+        gridButton = GridButton(this)
+        val right = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
+            gravity = Gravity.CENTER_VERTICAL
         }
-        bottomBar.addView(ptzGroup)
-        if (motorised) addPtzButtons()
+        right.addView(qualityButton, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(44)))
+        right.addView(decodeButton, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(44)).apply { marginStart = dp(6) })
+        right.addView(soundButton, LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginStart = dp(6) })
+        right.addView(gridButton, LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginStart = dp(6) })
+        hud.addView(right, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END).apply {
+            setMargins(0, 0, dp(28), dp(22))
+        })
+
+        root.addView(hud, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         updateButtons()
-        root.addView(bottomBar, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+        updateSubtitle()
     }
 
-    private fun addPtzHint() {
-        if (ptzHint != null) return
-        val hint = OutlinedText(this).apply {
-            text = getString(R.string.cam_ptz_hint)
-            setTextColor(0xFFB8BCC6.toInt())
-            textSize = 11f
-            gravity = Gravity.END
-            setPadding(0, dp(2), 0, 0)
-        }
-        ptzHint = hint
-        nameColumn.addView(hint)
+    /** A text control without a resting plate; focus is the app's usual white pill, dark text. */
+    private fun hudTextButton(label: String): TextView = TextView(this).apply {
+        text = label
+        setTextColor(Color.WHITE)
+        textSize = 15f
+        gravity = Gravity.CENTER
+        includeFontPadding = false
+        isFocusable = true
+        isFocusableInTouchMode = true
+        setPadding(dp(14), 0, dp(14), 0)
+        background = hudBackground()
+        setOnFocusChangeListener { v, focused -> (v as TextView).setTextColor(if (focused) Color.BLACK else Color.WHITE) }
+    }
+
+    private fun hudBackground(): StateListDrawable = StateListDrawable().apply {
+        addState(intArrayOf(android.R.attr.state_focused), pill(Color.WHITE, 22))
+        addState(intArrayOf(), ColorDrawable(Color.TRANSPARENT))
     }
 
     private fun addPtzButtons() {
         if (ptzGroup.childCount > 0) return
-        ptzGroup.addView(PillButton("←").apply { setOnClickListener { stream?.step("left") } })
-        ptzGroup.addView(PillButton("↑").apply { setOnClickListener { stream?.step("up") } })
-        ptzGroup.addView(PillButton("↓").apply { setOnClickListener { stream?.step("down") } })
-        ptzGroup.addView(PillButton("→").apply { setOnClickListener { stream?.step("right") } })
+        listOf("left" to "←", "up" to "↑", "down" to "↓", "right" to "→").forEach { (direction, arrow) ->
+            val button = hudTextButton(arrow).apply {
+                textSize = 20f
+                setPadding(0, 0, 0, 0)
+                setOnClickListener { stream?.step(direction) }
+            }
+            ptzGroup.addView(button, LinearLayout.LayoutParams(dp(44), dp(44)).apply {
+                if (ptzGroup.childCount > 0) marginStart = dp(6)
+            })
+        }
     }
 
     private fun enablePtz() {
         if (motorised || isFinishing || isDestroyed) return
         motorised = true
-        addPtzHint()
         addPtzButtons()
         showControls()
     }
 
-    private fun buildBackButton() {
-        // Bottom-left, next to the other controls; the top-left belongs to the camera timestamp.
-        // A grid icon rather than an arrow: it says where it goes, and Back still works.
-        backButton = GridButton(this)
-        root.addView(backButton, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.BOTTOM or Gravity.START).apply {
-            setMargins(dp(24), 0, 0, dp(24))
-        })
+    /** Black gradient behind the HUD, gone with it when the controls hide. */
+    private inner class HudScrim(context: android.content.Context) : View(context) {
+        private val paint = Paint()
+
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            if (w <= 0 || h <= 0) return
+            paint.shader = LinearGradient(
+                0f, h.toFloat(), 0f, 0f,
+                intArrayOf(0xCC000000.toInt(), 0x99000000.toInt(), 0x40000000, 0x00000000),
+                floatArrayOf(0f, 0.35f, 0.72f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
+        }
     }
 
     private fun buildErrorCard() {
@@ -315,74 +338,90 @@ class CameraStreamActivity : Activity(), SurfaceHolder.Callback {
         if (fake) return
         val camera = CameraAlertConfig.cameras(this).firstOrNull { it.did == intent.getStringExtra("did") } ?: return
         val auth = MiHomeAuthStore.load(this) ?: return
+        val token = ++streamToken
         stream?.stop()
+        actualHeight = 0
+        fps = 0
+        streaming = false
+        currentState = StreamState.Connecting
+        updateButtons()
+        updateSubtitle()
         val option = if (quality == "auto") {
             CameraModels.autoQuality(camera.model, decodeSoftware)
         } else {
             CameraModels.qualityOption(camera.model, quality)
                 ?: CameraModels.autoQuality(camera.model, decodeSoftware)
         }
-        actualQualityLabel = 0
-        updateButtons()
-        stream = LiveStream(
+        val live = LiveStream(
             camera = camera,
             auth = auth,
             quality = option.request,
-            onState = { state -> runOnUiThread { render(state) } },
-            onVideoSize = { w, h ->
-                lastSize = "$w×$h"
-                actualQualityLabel = CameraModels.qualityLabelRes(w, h)
+            onState = { state -> runOnUiThread { if (token == streamToken) render(state) } },
+            onVideoSize = { _, height ->
                 runOnUiThread {
-                    if (streaming) status.text = getString(R.string.cam_live) + " · $lastSize"
-                    updateButtons()
+                    if (token == streamToken) {
+                        actualHeight = height
+                        updateButtons()
+                    }
                 }
             },
             onAudioUnsupported = {
-                listening = false
-                CameraAlertPrefs.setSound(this, false)
-                runOnUiThread { updateButtons() }
+                if (token == streamToken) {
+                    listening = false
+                    CameraAlertPrefs.setSound(this, false)
+                    runOnUiThread { if (token == streamToken) updateButtons() }
+                }
             },
             preferSoftwareDecoder = decodeSoftware,
             maxAttempts = if (CameraModels.battery(camera.model)) 1 else Int.MAX_VALUE,
-        ).also { live ->
-            live.setSurface(surface?.holder?.surface)
-            live.setListening(listening)
-            live.start()
-        }
+            onFps = { value ->
+                runOnUiThread {
+                    if (token == streamToken && currentState is StreamState.Streaming) {
+                        fps = value
+                        updateSubtitle()
+                    }
+                }
+            },
+        )
+        stream = live
+        live.setSurface(surface?.holder?.surface)
+        live.setListening(listening)
+        live.start()
     }
 
     private fun render(state: StreamState) {
+        currentState = state
         when (state) {
             is StreamState.Connecting -> {
                 streaming = false
-                status.text = getString(R.string.cam_popup_connecting)
+                fps = 0
                 errorCard.visibility = View.GONE
             }
             is StreamState.WaitingPicture -> {
                 streaming = false
-                status.text = getString(R.string.cam_popup_waiting)
+                fps = 0
                 errorCard.visibility = View.GONE
             }
             is StreamState.Streaming -> {
                 streaming = true
-                status.text = if (lastSize.isEmpty()) getString(R.string.cam_live) else getString(R.string.cam_live) + " · $lastSize"
                 errorCard.visibility = View.GONE
                 scheduleHide()
             }
             is StreamState.Retrying -> {
                 streaming = false
-                status.text = getString(R.string.cam_popup_retrying, state.seconds)
+                fps = 0
             }
             is StreamState.Failed -> {
                 streaming = false
+                fps = 0
                 val battery = CameraModels.battery(cameraModel)
                 errorTitle.text = getString(if (battery) R.string.cam_offline else R.string.cam_popup_failed)
-                status.text = getString(if (battery) R.string.cam_offline else R.string.cam_popup_failed)
                 errorText.text = if (battery) getString(R.string.cam_offline_hint) else state.message
                 errorCard.visibility = View.VISIBLE
                 showControls()
             }
         }
+        updateSubtitle()
     }
 
     private fun toggleSound() {
@@ -393,19 +432,63 @@ class CameraStreamActivity : Activity(), SurfaceHolder.Callback {
         scheduleHide()
     }
 
-    private fun selectionLabelRes(): Int {
+    private fun toggleDecoder() {
+        decodeSoftware = !decodeSoftware
+        if (!fake) CameraAlertPrefs.setFullscreenSoftware(this, decodeSoftware)
+        updateButtons()
+        if (fake) return
+        restartStream()
+        scheduleHide()
+    }
+
+    private fun qualityButtonLabel(): String {
+        if (actualHeight > 0) return getString(R.string.cam_quality_p, actualHeight)
         if (quality != "auto") {
             val option = CameraModels.qualityOption(cameraModel, quality)
-            if (option != null) return CameraModels.qualityLabelRes(option.width, option.height)
+            if (option != null) return getString(R.string.cam_quality_p, option.height)
         }
-        return R.string.cam_quality_auto
+        return getString(R.string.cam_quality_auto)
     }
 
     private fun updateButtons() {
         soundButton.setImageResource(if (listening) R.drawable.ic_cam_sound_on else R.drawable.ic_cam_sound_off)
         soundButton.contentDescription = getString(if (listening) R.string.cam_sound_on else R.string.cam_sound_off)
-        val label = actualQualityLabel.takeIf { it != 0 } ?: selectionLabelRes()
-        qualityButton.text = getString(label)
+        qualityButton.text = qualityButtonLabel()
+        decodeButton.text = getString(if (decodeSoftware) R.string.cam_decode_software else R.string.cam_decode_hardware)
+    }
+
+    private fun updateSubtitle() {
+        if (!::subtitle.isInitialized) return
+        subtitle.text = when (val state = currentState) {
+            is StreamState.Streaming -> if (fps > 0) {
+                getString(R.string.cam_stream_fps, getString(R.string.cam_stream_streaming), fps)
+            } else {
+                getString(R.string.cam_stream_streaming)
+            }
+            is StreamState.WaitingPicture -> getString(R.string.cam_popup_waiting)
+            is StreamState.Retrying -> getString(R.string.cam_popup_retrying, state.seconds)
+            is StreamState.Failed -> getString(
+                if (CameraModels.battery(cameraModel)) R.string.cam_offline else R.string.cam_popup_failed,
+            )
+            is StreamState.Connecting, null -> getString(R.string.cam_popup_connecting)
+        }
+    }
+
+    private fun restartStream() {
+        if (fake) {
+            updateButtons()
+            return
+        }
+        actualHeight = 0
+        fps = 0
+        streaming = false
+        currentState = StreamState.Connecting
+        updateButtons()
+        updateSubtitle()
+        val old = stream
+        stream = null
+        if (old != null) thread(name = "camera-restart", isDaemon = true) { old.stop() }
+        createStream()
     }
 
     /** The quality list opens upwards above its button; Back closes it without leaving the player. */
@@ -428,8 +511,7 @@ class CameraStreamActivity : Activity(), SurfaceHolder.Callback {
         menu.removeAllViews()
         val entries = mutableListOf("auto" to getString(R.string.cam_quality_auto))
         CameraModels.qualityOptions(cameraModel).forEach { option ->
-            val label = getString(CameraModels.qualityLabelRes(option.width, option.height))
-            entries += option.id to "$label  ${option.width}×${option.height}"
+            entries += option.id to "${option.width}×${option.height}"
         }
         var selectedRow: TextView? = null
         entries.forEach { (id, label) ->
@@ -493,13 +575,7 @@ class CameraStreamActivity : Activity(), SurfaceHolder.Callback {
         if (quality == id) return
         quality = id
         CameraAlertPrefs.setQuality(this, id)
-        actualQualityLabel = 0
-        updateButtons()
-        if (fake) return
-        val old = stream
-        stream = null
-        thread(name = "camera-quality", isDaemon = true) { old?.stop() }
-        createStream()
+        restartStream()
     }
 
     private fun retry() {
@@ -509,20 +585,14 @@ class CameraStreamActivity : Activity(), SurfaceHolder.Callback {
             return
         }
         errorCard.visibility = View.GONE
-        val old = stream
-        stream = null
-        thread(name = "camera-retry", isDaemon = true) { old?.stop() }
-        createStream()
+        restartStream()
     }
 
     private fun showControls() {
         controlsVisible = true
-        topBar.visibility = View.VISIBLE
-        bottomBar.visibility = View.VISIBLE
-        backButton.visibility = View.VISIBLE
-        topBar.animate().alpha(1f).setDuration(120).start()
-        bottomBar.animate().alpha(1f).setDuration(120).start()
-        backButton.animate().alpha(1f).setDuration(120).start()
+        hud.visibility = View.VISIBLE
+        hud.animate().cancel()
+        hud.animate().alpha(1f).setDuration(120).start()
         scheduleHide()
     }
 
@@ -531,10 +601,14 @@ class CameraStreamActivity : Activity(), SurfaceHolder.Callback {
         main.removeCallbacks(hide)
         closeQualityMenu(focusButton = false)
         controlsVisible = false
-        topBar.animate().alpha(0f).setDuration(120).withEndAction { if (!controlsVisible) topBar.visibility = View.INVISIBLE }.start()
-        bottomBar.animate().alpha(0f).setDuration(120).withEndAction { if (!controlsVisible) bottomBar.visibility = View.INVISIBLE }.start()
-        backButton.animate().alpha(0f).setDuration(120).withEndAction { if (!controlsVisible) backButton.visibility = View.INVISIBLE }.start()
         root.clearFocus()
+        hud.animate().cancel()
+        hud.animate().alpha(0f).setDuration(120).withEndAction {
+            if (!controlsVisible) {
+                hud.visibility = View.INVISIBLE
+                root.clearFocus()
+            }
+        }.start()
     }
 
     private fun scheduleHide() {
@@ -544,21 +618,23 @@ class CameraStreamActivity : Activity(), SurfaceHolder.Callback {
         }
     }
 
-    private fun exitToDesktop() {
-        main.removeCallbacks(hide)
-        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        runCatching { startActivity(home) }
+    private fun goToGrid() {
+        // Grid always means the camera wall. Opened from a popup the player is its own task over
+        // another app, so put the grid under it before finishing; Back from the grid then still
+        // returns to the app that was underneath.
+        if (isTaskRoot) startActivity(Intent(this, CameraHomeActivity::class.java))
         finish()
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN) {
             if (event.keyCode == KeyEvent.KEYCODE_BACK) {
-                // Back hides the controls first; with nothing on screen it leaves for the desktop.
+                // Back closes the quality list, then hides the HUD, then returns to whatever was
+                // underneath the player (the grid or the app behind a popup).
                 when {
                     qualityMenuOpen -> closeQualityMenu()
                     controlsVisible -> hideControls()
-                    else -> exitToDesktop()
+                    else -> finish()
                 }
                 return true
             }
@@ -583,7 +659,7 @@ class CameraStreamActivity : Activity(), SurfaceHolder.Callback {
                 when (event.keyCode) {
                     KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
                         showControls()
-                        soundButton.requestFocus()
+                        qualityButton.requestFocus()
                         return true
                     }
                     KeyEvent.KEYCODE_DPAD_LEFT -> if (motorised) { stream?.step("left"); return true }
@@ -619,7 +695,7 @@ class CameraStreamActivity : Activity(), SurfaceHolder.Callback {
     override fun onResume() {
         super.onResume()
         hideSystemBars()
-        if (controlsVisible) backButton.post { runCatching { backButton.requestFocus() } } else root.clearFocus()
+        if (controlsVisible) qualityButton.post { runCatching { qualityButton.requestFocus() } } else root.clearFocus()
         if (!fake && stream == null && surface?.holder?.surface?.isValid == true) createStream()
     }
 
@@ -632,24 +708,6 @@ class CameraStreamActivity : Activity(), SurfaceHolder.Callback {
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
-
-    /** White text with a black outline, readable over any camera picture without a back plate. */
-    private inner class OutlinedText(context: android.content.Context) : TextView(context) {
-        private val outline = 1.6f * resources.displayMetrics.density
-
-        override fun onDraw(canvas: Canvas) {
-            val p = paint
-            val color = currentTextColor
-            p.style = Paint.Style.STROKE
-            p.strokeJoin = Paint.Join.ROUND
-            p.strokeWidth = outline
-            p.color = Color.BLACK
-            super.onDraw(canvas)
-            p.style = Paint.Style.FILL
-            p.color = color
-            super.onDraw(canvas)
-        }
-    }
 
     private fun pill(color: Int, radius: Int): GradientDrawable = GradientDrawable().apply {
         setColor(color)
@@ -676,7 +734,7 @@ class CameraStreamActivity : Activity(), SurfaceHolder.Callback {
     }
 
 
-    /** The four-square shortcut back to the camera wall, with a semi-transparent pill. */
+    /** The four-square shortcut back to the camera wall; no resting plate, white pill when focused. */
     private inner class GridButton(context: android.content.Context) : FrameLayout(context) {
         private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
 
@@ -685,11 +743,8 @@ class CameraStreamActivity : Activity(), SurfaceHolder.Callback {
             isFocusableInTouchMode = true
             setWillNotDraw(false)
             contentDescription = getString(R.string.cam_grid)
-            background = StateListDrawable().apply {
-                addState(intArrayOf(android.R.attr.state_focused), pill(Color.WHITE, 22))
-                addState(intArrayOf(), pill(0x99000000.toInt(), 22).apply { setStroke(dp(1), 0x4DFFFFFF.toInt()) })
-            }
-            setOnClickListener { finish() }
+            background = hudBackground()
+            setOnClickListener { goToGrid() }
             setOnFocusChangeListener { view, focused -> (view as GridButton).invalidate() }
         }
 

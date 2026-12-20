@@ -130,7 +130,6 @@
     <string name="cam_popup_connecting">Қосылуда…</string>
     <string name="cam_popup_waiting">Көріністі күту…</string>
     <string name="cam_popup_retrying">%d с кейін қайта қосылу</string>
-    <string name="cam_live">Тікелей</string>
     <string name="cam_back">Артқа</string>
     <string name="cam_retry">Қайталау</string>
     <string name="cam_ptz_hint">Бағыттар: бұру</string>
@@ -478,9 +477,11 @@
     <string name="cam_hidden_cameras">Жасырын камералар</string>
     <string name="cam_hidden_cameras_hint">Белгіленген камералар торда көрінбейді; ескертулер жұмыс істейді. Камераны оның плиткасындағы үш нүкте мәзірінен де жасыруға болады.</string>
     <string name="cam_all_hidden">Барлық камералар жасырылды. Оларды «Дербестендіру» бөлімінде қайта көрсетуге болады.</string>
-    <string name="cam_popup_live">LIVE</string>
     <string name="cam_event_doorbell">Есік қоңырауы</string>
     <string name="cam_event_at_door">Есік алдында адам</string>
     <string name="cam_event_passed_by">Адам өтіп барады</string>
     <string name="cam_event_tamper">Есік қоңырауы бөлшектелді</string>
+    <string name="cam_stream_streaming">Ағын</string>
+    <string name="cam_stream_fps">%1$s · %2$d fps</string>
+    <string name="cam_quality_p">%1$dp</string>
 </resources>
